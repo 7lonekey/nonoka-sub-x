@@ -15,6 +15,7 @@ TaskRequest terms (WP4a, owner 2026-11-11):
 - `title`: names the products (`<native>/<title>.srt` and its siblings);
 - `native_dir`: this package's directory in the task, where FineSub's files
   live (plan 4.6 item 34);
+- `whisper_model`: optional local weights, omitted for the built-in Turbo default;
 - `record_dir`: the correction's record directory (`llm-artifacts`): whether
   the correction has begun decides whether the speaker rows may be split;
 - `device`, `gpu_tier` (resolved), `separate`, `diarization` (as the provider
@@ -133,6 +134,49 @@ def native_dir(job: Mapping[str, Any]) -> Path:
     return Path(options.get("native_dir") or Path(job["task_dir"]) / "native" / "finesub-transcribe")
 
 
+def _local_large_v3() -> str:
+    """Resolve a bare alias for standalone jobs. The worker normally sends an absolute path."""
+
+    roots = [
+        os.environ.get("NONOKA_WHISPER_LARGE_V3_DIR", ""),
+        *os.environ.get("NONOKA_LOCAL_MODEL_DIRS", "").split(os.pathsep),
+        os.environ.get("HF_HUB_CACHE", ""),
+        os.environ.get("HUGGINGFACE_HUB_CACHE", ""),
+    ]
+    home = os.environ.get("HF_HOME", "").strip()
+    if home:
+        roots.append(str(Path(home) / "hub"))
+    roots.extend(("~/.cache/huggingface/hub", "~/.cache/nonoka-hq-models/whisper-large-v3"))
+    repo = "models--Systran--faster-whisper-large-v3"
+    for raw in roots:
+        if not raw.strip():
+            continue
+        root = Path(raw.strip()).expanduser()
+        for path in (root, root / repo, root / "hub" / repo, root / "faster-whisper-large-v3", root / "whisper-large-v3"):
+            if not path.is_dir():
+                continue
+            snapshots = path / "snapshots"
+            candidates = [path]
+            if snapshots.is_dir():
+                try:
+                    rev = (path / "refs" / "main").read_text(encoding="utf-8").strip()
+                    if rev and Path(rev).name == rev and rev != "..":
+                        candidates.append(snapshots / rev)
+                except (OSError, UnicodeError):
+                    pass
+                try:
+                    candidates.extend(sorted(snapshots.iterdir(), key=lambda item: item.stat().st_mtime, reverse=True))
+                except OSError:
+                    pass
+            for candidate in candidates:
+                if (candidate / "model.bin").is_file() and (candidate / "config.json").is_file():
+                    return str(candidate.resolve())
+    raise FileNotFoundError(
+        "未找到 Whisper Large-v3 全量模型（Systran/faster-whisper-large-v3）。请设置 NONOKA_WHISPER_LARGE_V3_DIR "
+        "指向包含 model.bin 和 config.json 的目录，或将模型缓存根目录加入 NONOKA_LOCAL_MODEL_DIRS。"
+    )
+
+
 def run_plan(job: Mapping[str, Any]) -> RunPlan:
     options = job.get("options") or {}
     title = str(options.get("title") or Path(job["source"]).stem)
@@ -157,6 +201,9 @@ def run_plan(job: Mapping[str, Any]) -> RunPlan:
         "resume": True,
         **diarize_keywords(options.get("diarization")),
     }
+    model = str(options.get("whisper_model") or "").strip()
+    if model and model not in ("default", "large-v3-turbo"):
+        keywords["model_name"] = _local_large_v3() if model == "large-v3" else model
     return RunPlan(input_path=str(job["source"]), keywords=keywords, cuda_visible_devices=visible)
 
 

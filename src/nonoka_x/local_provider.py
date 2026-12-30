@@ -508,11 +508,15 @@ def kept_engine_options(engine: str, saved: Mapping[str, Mapping[str, Any]], row
 def with_engine_options(request: Mapping[str, Any], saved: Mapping[str, Mapping[str, Any]]) -> Mapping[str, Any]:
     """The request with the settings page's choices for its engine under its own options, which win."""
 
+    from .transcription import DEFAULT_ENGINE
+
     block = request.get("transcription")
+    if block is None and DEFAULT_ENGINE in saved and request.get("target") not in SCREEN_TEXT_TARGETS:
+        block = {}
     given = (block.get("options") or {}) if isinstance(block, Mapping) else None
     if not isinstance(given, Mapping):
         return request
-    kept = kept_engine_options(str(block.get("engine") or ""), saved, given.get("rows"))
+    kept = kept_engine_options(str(block.get("engine") or DEFAULT_ENGINE), saved, given.get("rows"))
     return {**request, "transcription": {**block, "options": {**kept, **given}}} if kept else request
 
 

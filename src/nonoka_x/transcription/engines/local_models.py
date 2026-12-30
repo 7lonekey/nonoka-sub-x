@@ -3,7 +3,7 @@
 Keeps machine-specific paths out of source code by resolving model directories
 through explicit environment variables, Nonoka's managed runtime directories,
 optional user-configured search roots (`NONOKA_LOCAL_MODEL_DIRS`), and standard
-Hugging Face Hub caches (`HF_HOME`, `HUGGINGFACE_HUB_CACHE`,
+Hugging Face Hub caches (`HF_HOME`, `HF_HUB_CACHE`, `HUGGINGFACE_HUB_CACHE`,
 `~/.cache/huggingface/hub`).
 """
 
@@ -46,9 +46,9 @@ def _resolve_candidate(path: Path, repo_id: str, required_files: Sequence[str]) 
         if ref_main.is_file():
             try:
                 rev = ref_main.read_text(encoding="utf-8").strip()
-                if rev:
+                if rev and Path(rev).name == rev and rev != "..":
                     preferred.append(snapshots / rev)
-            except OSError:
+            except (OSError, UnicodeError):
                 pass
         try:
             others = sorted(
@@ -81,9 +81,10 @@ def _extra_search_roots() -> list[Path]:
             cleaned = part.strip()
             if cleaned:
                 roots.append(Path(cleaned).expanduser())
-    hf_hub = os.environ.get("HUGGINGFACE_HUB_CACHE", "").strip()
-    if hf_hub:
-        roots.append(Path(hf_hub).expanduser())
+    for name in ("HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE"):
+        hf_hub = os.environ.get(name, "").strip()
+        if hf_hub:
+            roots.append(Path(hf_hub).expanduser())
     hf_home = os.environ.get("HF_HOME", "").strip()
     if hf_home:
         roots.append(Path(hf_home).expanduser() / "hub")
@@ -122,7 +123,10 @@ def resolve_local_model_dir(
             candidates.append(runtime_root / "models-hq" / slug)
             candidates.append(runtime_root / "models" / slug)
 
-    candidates.extend(_extra_search_roots())
+    for root in _extra_search_roots():
+        candidates.extend((root, root / slug))
+    # The default destination of scripts/download_hq_asr_models.py.
+    candidates.append(Path.home() / ".cache" / "nonoka-hq-models" / slug)
 
     seen: set[str] = set()
     for candidate in candidates:

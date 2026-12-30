@@ -622,7 +622,7 @@ def transcription_job(
     """
 
     from .settings import TASK_GROUPS_BY_ROUTE
-    from .transcription import TranscriptionJob, requested_options
+    from .transcription import DEFAULT_ENGINE, TranscriptionJob, requested_engine, requested_options
 
     source = request["source"]
     options: dict[str, Any] = {
@@ -636,6 +636,14 @@ def transcription_job(
         "knowledge": request.get("knowledge", "update"),
         "task_id": task_id,
     }
+    if ("whisper_model" in options or "whisperModel" in options) and requested_engine(request) == DEFAULT_ENGINE:
+        from .transcription.engines.whisper_hq import resolve_whisper_option
+
+        model = resolve_whisper_option(options, getattr(engine, "runtime", None))
+        options.pop("whisperModel", None)
+        options.pop("whisper_model", None)
+        if model is not None:
+            options["whisper_model"] = str(model)
     if getattr(engine, "package", None) is not None:
         options.update({
             "native_dir": str(native_dir(task_dir, engine)),

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { engineLabelsSpeakers, engineOptionFields, engineOptions } from "../src/home/engineOptions.ts";
+import { engineLabelsSpeakers, engineOptionFields, engineOptions, whisperModelValue } from "../src/home/engineOptions.ts";
 import { baseEngine, engineBoostView, engineSettings, engineSettingUpdate, engineSettingValue } from "../src/components/engineChoices.ts";
 import { needsJudge, newSideTrack, parseOffset, sideTrackProblem, sideTrackRequest } from "../src/home/sideTracks.ts";
-import { defaultTaskRequest, requestForTranscriptionEngine } from "../src/home/defaultRequest.ts";
+import { defaultTaskRequest, rebindRequest, requestForTranscriptionEngine } from "../src/home/defaultRequest.ts";
 
 const entry = { id: "loc_1", sourcePath: "/v/a.mp4", title: "a", fingerprint: "f", duration: 60 };
 
@@ -16,6 +16,51 @@ test("only what the user changed is sent to the engine, typed as the engine read
   assert.deepEqual(engineOptions("mai2", values), { split_length_scale: 0.8, repair: "off", overlap_cue: false });
   assert.deepEqual(engineOptions("finesub", values), {});
   assert.deepEqual(engineOptionFields("finesub-cloud"), []);
+});
+
+test("local Whisper settings and task options offer the same weights", () => {
+  const [field] = engineOptionFields("finesub");
+  const [setting] = engineSettings("finesub");
+  assert.equal(field.name, "whisper_model");
+  assert.equal(setting.name, "whisperModel");
+  assert.equal(field.label, "Whisper 权重");
+  assert.deepEqual(field.choices.map(({ value, label }) => [value, label]), [
+    ["default", "默认（Turbo）"], ["large-v3", "Large-v3（全量高精度）"],
+  ]);
+  assert.deepEqual(setting.options, field.choices);
+  assert.match(setting.hint, /faster-whisper-large-v3/);
+  assert.equal(engineSettingValue(setting, undefined), "default");
+  assert.equal(engineSettingUpdate(setting, "large-v3"), "large-v3");
+  assert.equal(engineSettingValue(setting, { whisperModel: "large-v3" }), "large-v3");
+  assert.equal(engineSettingUpdate(setting, "default"), null);
+});
+
+test("Whisper tasks preserve the default request and can override a saved full model with Turbo", () => {
+  const saved = { whisperModel: "large-v3" };
+  assert.equal(whisperModelValue({}), "default");
+  assert.deepEqual(engineOptions("finesub", {}), {});
+  assert.deepEqual(engineOptions("finesub", { whisper_model: "default" }), {});
+  assert.deepEqual(engineOptions("finesub", { whisper_model: "unknown" }), {});
+  assert.equal(whisperModelValue({}, saved), "large-v3");
+  assert.deepEqual(engineOptions("finesub", {}, saved), { whisper_model: "large-v3" });
+  const turbo = { whisper_model: "default" };
+  assert.equal(whisperModelValue(turbo, saved), "default");
+  assert.deepEqual(engineOptions("finesub", turbo, saved), turbo);
+});
+
+test("full Whisper weights reach local batches but never cloud, standalone engines or translation-only requests", () => {
+  const values = { whisper_model: "large-v3" };
+  const options = engineOptions("finesub", values);
+  const request = defaultTaskRequest(entry);
+  const local = requestForTranscriptionEngine("finesub", request, entry, false, options);
+  assert.deepEqual(local.transcription, { engine: "finesub", options: values });
+  assert.deepEqual(rebindRequest(local, { ...entry, id: "loc_2" }).transcription, local.transcription);
+  assert.deepEqual(requestForTranscriptionEngine("finesub", request, entry, true, options).transcription.options, {});
+  for (const engine of ["finesub-cloud", "whisper-large-v3", "qwen3-asr-local", "mai2"]) {
+    assert.deepEqual(engineOptions(engine, values), {});
+    assert.ok(!engineOptionFields(engine).some((field) => field.name === "whisper_model"));
+    assert.ok(!engineSettings(engine).some((setting) => setting.name === "whisperModel"));
+  }
 });
 
 test("the engine's options go into the request of that engine alone", () => {

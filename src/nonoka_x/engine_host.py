@@ -978,7 +978,7 @@ def _managed(runtime: Any) -> Mapping[str, Any] | None:
     return status if status else None
 
 
-def runtime_engine_readiness(package: Package, runtime: Any) -> Any:
+def runtime_engine_readiness(package: Package, runtime: Any, *, options: Mapping[str, Any] | None = None) -> Any:
     """A local engine that runs on the managed runtime: the media tools, the platform, the runtime, its models.
 
     `readiness` in `PACKAGE.json`: `platforms` (where it runs at all, and the
@@ -988,7 +988,7 @@ def runtime_engine_readiness(package: Package, runtime: Any) -> Any:
 
     from importlib.util import find_spec
 
-    from .transcription import Readiness
+    from .transcription import DEFAULT_ENGINE, Readiness
 
     declared = package.readiness
     if runtime is None:
@@ -1010,8 +1010,23 @@ def runtime_engine_readiness(package: Package, runtime: Any) -> Any:
         ))
     elif missing_modules and runtime_state != "ready":
         issues.append(_issue("missing_runtime", f"还没装好 Python 环境层，请到{RUNTIME_SETTINGS}安装（缺少 {'、'.join(missing_modules)}）"))
+    replaces_whisper = False
+    if options and package.engine_spec().id == DEFAULT_ENGINE:
+        from .transcription.engines.whisper_hq import resolve_whisper_option
+
+        try:
+            replaces_whisper = resolve_whisper_option(options, runtime) is not None
+        except FileNotFoundError as exc:
+            # Installing Turbo would not satisfy a request for the full weights.
+            replaces_whisper = True
+            issues.append(_issue("missing_model", str(exc)))
+        except ValueError as exc:
+            issues.append(_issue("invalid_request", str(exc)))
     if managed is not None:
-        missing_models = [str(item.get("id")) for item in managed.get("models", []) if item.get("state") != "ready"]
+        missing_models = [
+            str(item.get("id")) for item in managed.get("models", [])
+            if item.get("state") != "ready" and not (replaces_whisper and item.get("id") == "whisper")
+        ]
         if missing_models:
             issues.append(_issue("missing_model", f"还没装好 Whisper 模型层，请到{RUNTIME_SETTINGS}下载（缺少 {'、'.join(missing_models)}）"))
     return Readiness(tuple(issues))
@@ -1122,10 +1137,10 @@ class PackageTranscriptionEngine:
         self.package = package
         self.spec = package.engine_spec()
         self._session = session or TaskSession()
-        self._runtime = runtime
+        self.runtime = runtime
 
     def readiness(self, context: Any) -> Any:
-        return runtime_engine_readiness(self.package, self._runtime)
+        return runtime_engine_readiness(self.package, self.runtime, options=context.options)
 
     def transcribe(self, job: Any, report: Any) -> Any:
         from .transcription import TranscriptionResult

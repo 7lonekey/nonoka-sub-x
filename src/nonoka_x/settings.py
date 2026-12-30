@@ -562,6 +562,7 @@ _MODEL_SETTING_TO_CONFIG = {
 #: What the settings page keeps for a transcription engine: `{engine: {option: the values it may have}}`. Everything
 #: else an engine takes is chosen per task.
 ENGINE_OPTIONS: Mapping[str, Mapping[str, tuple[Any, ...]]] = {
+    "finesub": {"whisperModel": ("default", "large-v3")},
     # Go on past the free quota on the paid key; FineSub's defaults (off for Gemini, on for MOSS Pro).
     "gemini-transcribe": {"paid": (True, False)},
     "moss-pro": {"paid": (True, False)},

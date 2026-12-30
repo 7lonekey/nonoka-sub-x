@@ -280,6 +280,146 @@ class RunPlanTests(unittest.TestCase):
         self.assertEqual(engine_module.evidence_path(timeline), evidence_path(timeline))
 
 
+class WhisperModelTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(mock.patch.dict(os.environ, {
+            "HOME": str(self.root), "USERPROFILE": str(self.root),
+            "NONOKA_WHISPER_LARGE_V3_DIR": "", "NONOKA_LOCAL_MODEL_DIRS": "",
+            "HF_HOME": "", "HF_HUB_CACHE": "", "HUGGINGFACE_HUB_CACHE": "",
+        }))
+
+    def weights(self, directory: Path) -> Path:
+        directory.mkdir(parents=True)
+        (directory / "model.bin").write_bytes(b"weights")
+        (directory / "config.json").write_text("{}", encoding="utf-8")
+        return directory
+
+    def job(self, options: dict, *, runtime: Any = None) -> dict:
+        from nonoka_x import worker
+
+        request = {
+            "source": {"path": str(self.root / "节目.m4a")}, "target": "final-srt",
+            "transcription": {"engine": "finesub", "options": options},
+            "diarization": {"level": "acoustics", "max_speakers": 3},
+        }
+        engine = engine_host.PackageTranscriptionEngine(PACKAGE, runtime=runtime)
+        job = worker.transcription_job(request, self.root / "task", "t1", title="节目", gpu_tier="auto", engine=engine)
+        return json.loads(json.dumps(job.to_dict()))
+
+    def test_default_and_explicit_turbo_keep_the_entire_baseline(self) -> None:
+        baseline = self.job({})
+        for value in ("default", "large-v3-turbo", "", None):
+            self.assertEqual(self.job({"whisper_model": value}), baseline)
+            self.assertEqual(run_plan(_job(self.root, whisper_model=value)), run_plan(_job(self.root)))
+        self.assertEqual(self.job({"whisperModel": "default"}), baseline)
+        self.assertNotIn("model_name", run_plan(baseline).keywords)
+
+    def test_saved_choice_includes_implicit_engine_and_task_override_wins(self) -> None:
+        from nonoka_x.local_provider import with_engine_options
+        from nonoka_x.settings import FineSubSettings
+
+        settings = FineSubSettings(self.root / "settings")
+        settings.save_engine_options("finesub", {"whisperModel": "large-v3"})
+        saved = settings.engine_options()
+        self.assertEqual(saved, {"finesub": {"whisperModel": "large-v3"}})
+        implicit = with_engine_options({"target": "raw-srt"}, saved)
+        self.assertEqual(implicit["transcription"]["options"], saved["finesub"])
+        other = {"transcription": {"engine": "mai2"}}
+        self.assertEqual(with_engine_options(other, saved), other)
+        for key in ("whisper_model", "whisperModel"):
+            request = {"transcription": {"engine": "finesub", "options": {key: "default"}}}
+            options = with_engine_options(request, saved)["transcription"]["options"]
+            self.assertEqual(self.job(options), self.job({}))
+        with self.assertRaises(ValueError):
+            settings.save_engine_options("finesub", {"whisperModel": "unknown"})
+        settings.save_engine_options("finesub", {"whisperModel": None})
+        self.assertEqual(settings.engine_options(), {})
+
+    def test_worker_sends_only_the_resolved_path_and_preserves_all_other_keywords(self) -> None:
+        from finesub.stages import _PIPELINE_DEFAULTS
+        from finesub_transcribe import bridge
+
+        directory = self.weights(self.root / "本地 权重")
+        os.environ["NONOKA_WHISPER_LARGE_V3_DIR"] = str(directory)
+        os.environ["NONOKA_LOCAL_MODEL_DIRS"] = str(self.weights(self.root / "other"))
+        job = self.job({"whisperModel": "large-v3"})
+        self.assertEqual(job["options"], {**self.job({})["options"], "whisper_model": str(directory)})
+        self.assertEqual(job, self.job({"whisper_model": "large-v3"}))
+        with engine_host.SandboxTemp(self.root / "sandbox") as sandbox:
+            child = engine_host.package_environment(PACKAGE, sandbox=sandbox)
+        for name in ("NONOKA_WHISPER_LARGE_V3_DIR", "NONOKA_LOCAL_MODEL_DIRS"):
+            self.assertNotIn(name, child)
+            self.assertEqual(bridge.classification_for("transcription")[name][0], "absent")
+        with mock.patch.dict(os.environ, child, clear=True):
+            plan = run_plan(job)
+        self.assertEqual(plan.keywords, {**run_plan(self.job({})).keywords, "model_name": str(directory)})
+        self.assertIn("model_name", _PIPELINE_DEFAULTS)
+
+    def test_local_model_roots_and_download_script_directory(self) -> None:
+        for name in ("faster-whisper-large-v3", "whisper-large-v3"):
+            root = self.root / name
+            directory = self.weights(root / name)
+            with self.subTest(name=name), mock.patch.dict(os.environ, {"NONOKA_LOCAL_MODEL_DIRS": str(root)}):
+                job = self.job({"whisper_model": "large-v3"})
+                self.assertEqual(run_plan(job).keywords["model_name"], str(directory))
+                self.assertEqual(run_plan(_job(self.root, whisper_model="large-v3")).keywords["model_name"], str(directory))
+
+    def test_snapshot_prefers_main_and_skips_incomplete_downloads(self) -> None:
+        hub = self.root / "hub"
+        repo = hub / "models--Systran--faster-whisper-large-v3"
+        main = self.weights(repo / "snapshots" / "main-revision")
+        self.weights(repo / "snapshots" / "other")
+        (repo / "refs").mkdir()
+        (repo / "refs" / "main").write_text(main.name, encoding="utf-8")
+        partial = self.root / "partial"
+        partial.mkdir()
+        (partial / "model.bin").touch()
+        for key, value in (
+            ("NONOKA_LOCAL_MODEL_DIRS", os.pathsep.join((str(partial), str(hub)))),
+            ("NONOKA_WHISPER_LARGE_V3_DIR", str(repo)),
+            ("HF_HOME", str(self.root)), ("HF_HUB_CACHE", str(hub)), ("HUGGINGFACE_HUB_CACHE", str(hub)),
+        ):
+            with self.subTest(key=key), mock.patch.dict(os.environ, {key: value}):
+                self.assertEqual(self.job({"whisper_model": "large-v3"})["options"]["whisper_model"], str(main))
+                self.assertEqual(run_plan(_job(self.root, whisper_model="large-v3")).keywords["model_name"], str(main))
+
+    def test_full_weights_replace_only_the_turbo_requirement(self) -> None:
+        from types import SimpleNamespace
+        from nonoka_x.transcription import ReadinessContext
+
+        directory = self.weights(self.root / "models-hq" / "whisper-large-v3")
+        runtime = FakeRuntime(missing_models={"whisper", "qwen-referee"})
+        runtime.layers = SimpleNamespace(paths=SimpleNamespace(runtime=self.root))
+        engine = engine_host.PackageTranscriptionEngine(PACKAGE, runtime=runtime)
+        options = {"whisper_model": "large-v3"}
+        self.assertEqual(self.job(options, runtime=runtime)["options"]["whisper_model"], str(directory))
+        with mock.patch.object(engine_host.sys, "platform", "win32"):
+            issues = engine.readiness(ReadinessContext(options=options)).issues
+        self.assertEqual(len(issues), 1)
+        self.assertIn("qwen-referee", issues[0].message)
+        self.assertNotIn("whisper", issues[0].message)
+
+    def test_missing_weights_fail_before_launch_and_never_fall_back(self) -> None:
+        from nonoka_x.transcription import ReadinessContext
+
+        (self.root / "config.json").write_text("{}", encoding="utf-8")
+        os.environ["NONOKA_WHISPER_LARGE_V3_DIR"] = str(self.root)
+        options = {"whisper_model": "large-v3"}
+        engine = engine_host.PackageTranscriptionEngine(PACKAGE, runtime=FakeRuntime(missing_models={"whisper"}))
+        issues = engine.readiness(ReadinessContext(options=options)).issues
+        missing = [i for i in issues if i.code == "missing_model"]
+        self.assertEqual(len(missing), 1)
+        self.assertIn("NONOKA_WHISPER_LARGE_V3_DIR", missing[0].message)
+        message = "未找到.*Large-v3.*NONOKA_WHISPER_LARGE_V3_DIR.*NONOKA_LOCAL_MODEL_DIRS"
+        with self.assertRaisesRegex(FileNotFoundError, message):
+            self.job(options)
+        with self.assertRaisesRegex(FileNotFoundError, message):
+            run_plan(_job(self.root, **options))
+        with self.assertRaisesRegex(ValueError, "Whisper 权重"):
+            self.job({"whisperModel": "unknown"})
+
+
 def _stable(segments: list[Any], metadata: Any = None) -> dict[str, Any]:
     document: dict[str, Any] = {"segments": segments}
     if metadata is not None:
@@ -425,6 +565,13 @@ class TranscribeTests(unittest.TestCase):
         document = read_transcript(result.transcript_json)
         self.assertEqual(document.duration, 9.5)
         self.assertEqual(document.metadata["projected_from"], "finesub.stable_json")
+
+    def test_explicit_whisper_path_reaches_run_transcription(self) -> None:
+        model = str(self.root / "faster-whisper-large-v3")
+        self.transcribe("stable", whisper_model=model, diarization={"level": "acoustics"})
+        keywords = self.calls[0][1]
+        self.assertEqual(keywords["model_name"], model)
+        self.assertEqual((keywords["stage"], keywords["separate"], keywords["diarize"]), ("stable", True, "acoustics"))
 
     def test_to_aligned_projects_the_aligned_record(self) -> None:
         result = self.transcribe("aligned")

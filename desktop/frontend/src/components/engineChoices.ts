@@ -1,6 +1,7 @@
 import type { Capabilities, EngineLayers, ReadinessIssue, TranscriptionEngineInfo } from "../providers/types.ts";
 import { CLOUD_TRANSCRIPTION_ENGINE, DEFAULT_TRANSCRIPTION_ENGINE } from "../providers/types.ts";
 import { transcriptionEngineLabel } from "../app/format.ts";
+import { WHISPER_MODEL, WHISPER_MODEL_HINT } from "../home/engineOptions.ts";
 import { quotaHintText } from "./quotaHint.ts";
 
 /** One row of the engine list: an engine the local provider registered, or Nonoka Cloud's FineSub. */
@@ -18,7 +19,7 @@ export interface EngineChoice {
 
 /** What the settings page keeps for an engine (`nonoka_x.settings.ENGINE_OPTIONS`), beside its keys. */
 export interface EngineSetting {
-  name: "paid";
+  name: "paid" | "whisperModel";
   label: string;
   hint: string;
   /** Used while nothing is saved. */
@@ -31,6 +32,10 @@ const paidSetting = (initial: "on" | "off", hint: string): EngineSetting => ({
 });
 
 const ENGINE_SETTINGS: Record<string, EngineSetting[]> = {
+  [DEFAULT_TRANSCRIPTION_ENGINE]: [{
+    name: "whisperModel", label: WHISPER_MODEL.label, initial: WHISPER_MODEL.initial,
+    options: WHISPER_MODEL.choices, hint: WHISPER_MODEL_HINT,
+  }],
   "gemini-transcribe": [paidSetting("off", "免费 Key 当天的次数用完后，接着用 Gemini 付费 Key 转写。只配了付费 Key 时，要打开它才能转写。")],
   "moss-pro": [paidSetting("on", "免费时长用完后，最后一把 Key 按余额付费继续。")],
 };
@@ -44,8 +49,8 @@ export function engineSettingValue(setting: EngineSetting, saved: Record<string,
 }
 
 /** The control's value as the sidecar keeps it; null for the default, which is not kept. */
-export const engineSettingUpdate = (setting: EngineSetting, value: string): boolean | null =>
-  value === setting.initial ? null : value === "on";
+export const engineSettingUpdate = (setting: EngineSetting, value: string): boolean | string | null =>
+  value === setting.initial ? null : setting.name === "paid" ? value === "on" : value;
 
 /** 「引擎增强」打开时实际运行的引擎：台词由选中的云端引擎转写（选项 `rows`），说话人由本机 MOSS 判断。 */
 export const BOOST_ENGINE = "moss-diarization-aligner";

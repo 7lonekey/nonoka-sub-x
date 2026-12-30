@@ -54,6 +54,24 @@ def resolve_model_dir(runtime: Any | None = None) -> Path | None:
     )
 
 
+def resolve_whisper_option(options: Mapping[str, Any], runtime: Any | None = None) -> Path | None:
+    """Resolve the Whisper project's task choice over its saved setting, before process isolation."""
+
+    choice = options.get("whisper_model", options.get("whisperModel"))
+    if choice in (None, "", "default", "large-v3-turbo"):
+        return None
+    if choice != "large-v3":
+        raise ValueError("Whisper 权重仅支持默认（Turbo）或 large-v3（全量）。")
+    directory = resolve_model_dir(runtime)
+    if directory is None:
+        raise FileNotFoundError(
+            f"未找到 Whisper Large-v3 全量模型（{MODEL_REPO}）。请设置 {MODEL_ENV_VAR} 指向包含 "
+            "model.bin 和 config.json 的目录，或将模型缓存根目录加入 NONOKA_LOCAL_MODEL_DIRS。"
+        )
+    # The engine process runs in the task directory, not the worker's directory.
+    return directory.resolve()
+
+
 def _decode_audio(source: Path) -> np.ndarray:
     import numpy as np
 

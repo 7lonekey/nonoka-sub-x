@@ -5,7 +5,7 @@ import { CLOUD_TRANSCRIPTION_ENGINE, DEFAULT_TRANSCRIPTION_ENGINE, type Transcri
  * 只把改动过的发出去：缺省值以引擎为准，不在这里再写一份。
  */
 export interface EngineOptionField {
-  name: "split_length_scale" | "repair" | "song_rescue" | "aligner" | "fallback" | "overlap_cue";
+  name: "whisper_model" | "split_length_scale" | "repair" | "song_rescue" | "aligner" | "fallback" | "overlap_cue";
   label: string;
   /** 缺省的那一项。 */
   initial: string;
@@ -15,6 +15,22 @@ export interface EngineOptionField {
 export type EngineOptionValues = Partial<Record<EngineOptionField["name"], string>>;
 
 const ON_OFF = [{ value: "on", label: "开启" }, { value: "off", label: "关闭" }];
+
+export const WHISPER_MODEL: EngineOptionField = {
+  name: "whisper_model", label: "Whisper 权重", initial: "default",
+  choices: [
+    { value: "default", label: "默认（Turbo）", hint: "使用 Whisper 模型层自带的权重，转写更快。" },
+    { value: "large-v3", label: "Large-v3（全量高精度）", hint: "使用完整的 32 层解码器，需要更多显存和转写时间。" },
+  ],
+};
+
+export const WHISPER_MODEL_HINT = "Turbo 转写更快。Large-v3 使用完整的 32 层解码器，需提前在本机安装 faster-whisper-large-v3，占用更多显存。";
+
+type SavedOptions = Record<string, boolean | string>;
+
+export function whisperModelValue(values: EngineOptionValues, saved?: SavedOptions): "default" | "large-v3" {
+  return (values.whisper_model ?? saved?.whisperModel) === "large-v3" ? "large-v3" : "default";
+}
 
 const LENGTH: EngineOptionField = {
   name: "split_length_scale", label: "字幕长度", initial: "1",
@@ -45,6 +61,7 @@ const FALLBACK: EngineOptionField = {
 const OVERLAP: EngineOptionField = { name: "overlap_cue", label: "合并被插话切开的字幕", initial: "on", choices: ON_OFF };
 
 const FIELDS: Record<string, EngineOptionField[]> = {
+  [DEFAULT_TRANSCRIPTION_ENGINE]: [WHISPER_MODEL],
   mai2: [LENGTH, REPAIR, SONG, OVERLAP],
   scribe: [LENGTH, REPAIR, SONG, OVERLAP],
   "gemini-transcribe": [LENGTH, REPAIR, SONG, ALIGNER, OVERLAP],
@@ -60,11 +77,15 @@ const FIELDS: Record<string, EngineOptionField[]> = {
 export const engineLabelsSpeakers = (engine: string, info?: TranscriptionEngineInfo | null): boolean =>
   engine !== DEFAULT_TRANSCRIPTION_ENGINE && engine !== CLOUD_TRANSCRIPTION_ENGINE && (info?.features.speakers ?? true);
 
-/** 这个引擎能调的项；Whisper 工程（本机与云端）没有。 */
+/** 各引擎的任务选项。云端 Whisper 使用服务端的权重。 */
 export const engineOptionFields = (engine: string): EngineOptionField[] => FIELDS[engine] ?? [];
 
-/** 发给引擎的选项：只有与缺省不同的。 */
-export function engineOptions(engine: string, values: EngineOptionValues): Record<string, unknown> {
+/** 批量任务保留选定的全量权重。仅在覆盖已保存的 Large-v3 时显式发送默认值。 */
+export function engineOptions(engine: string, values: EngineOptionValues, saved?: SavedOptions): Record<string, unknown> {
+  if (engine === DEFAULT_TRANSCRIPTION_ENGINE) {
+    const model = whisperModelValue(values, saved);
+    return model === "large-v3" || saved?.whisperModel === "large-v3" ? { whisper_model: model } : {};
+  }
   const options: Record<string, unknown> = {};
   for (const field of engineOptionFields(engine)) {
     const value = values[field.name] ?? field.initial;

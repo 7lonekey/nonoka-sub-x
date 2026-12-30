@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Service } from "../../bindings/github.com/Ricori/nonoka-x/desktop/internal/provider/index.js";
 import type { MediaEntry } from "../bridge/library.ts";
 import { defaultTaskRequest, rebindRequest, requestForTranscriptionEngine } from "../home/defaultRequest.ts";
-import { engineLabelsSpeakers, engineOptionFields, engineOptions, type EngineOptionValues } from "../home/engineOptions.ts";
+import { engineLabelsSpeakers, engineOptionFields, engineOptions, WHISPER_MODEL_HINT, whisperModelValue, type EngineOptionValues } from "../home/engineOptions.ts";
 import { cloudAcceptsDuration } from "../home/executionAvailability.ts";
 import { needsJudge, sideTrackProblem, sideTrackRequest, type SideTrackDraft } from "../home/sideTracks.ts";
 import { CLOUD_TRANSCRIPTION_ENGINE, DEFAULT_TRANSCRIPTION_ENGINE, GPU_TIERS } from "../providers/types.ts";
@@ -575,6 +575,9 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
   // 录像里听得到作品的声音，就要有复核来分清哪些是作品台词。
   const judgeMissing = needsJudge(activeSideTracks) && !judging;
   const optionFields = translateOnly ? [] : engineOptionFields(transcriptionEngine);
+  const savedOptions = settings?.engineOptions?.[transcriptionEngine];
+  const taskOptions = engineOptions(transcriptionEngine, asrOptions, savedOptions);
+  const whisperModel = whisperModelValue(asrOptions, savedOptions);
   const runsOn: ExecutionMode = translateOnly ? "local" : engine;
   const startBlocked = busy
     || (translateOnly ? !correctionAvailable : engineIssue(engine) !== "")
@@ -582,7 +585,7 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
     || knowledgeSubjectMissing
     || judgeMissing
     || activeSideTracks.some((track) => sideTrackProblem(track) !== "");
-  // 引擎记进请求（见 requestForTranscriptionEngine）：选 FineSub 时请求与第一阶段相同。
+  // 将本次选择写入单个或批量任务的请求。
   const startRequest: TaskRequest = requestForTranscriptionEngine(transcriptionEngine, {
     ...request,
     knowledge: finalOutput && !chineseSource ? request.knowledge : "none",
@@ -593,7 +596,7 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
       ...(activeSideTracks.length ? { side_tracks: sideTrackRequest(activeSideTracks) } : {}),
     },
     ...(diarization !== "off" ? { diarization: { level: diarization } } : {}),
-  }, entry, translateOnly, { ...engineOptions(transcriptionEngine, asrOptions), ...(boostRows ? { rows: boostRows } : {}) });
+  }, entry, translateOnly, { ...taskOptions, ...(boostRows ? { rows: boostRows } : {}) });
   const uploadingCloudAudio = busy && runsOn === "cloud";
 
   const enqueue = () => {
@@ -613,7 +616,9 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
   const asrFoldSummary = [
     localGpuEngine && (request.device === "cpu" ? "CPU 运行" : "显卡加速"),
     separationOffered && (request.separate ? "人声分离" : "不分离人声"),
-    optionFields.length > 0 && (Object.keys(engineOptions(transcriptionEngine, asrOptions)).length ? "已改动转写选项" : "字幕长度、补漏、对齐"),
+    optionFields.length > 0 && (transcriptionEngine === DEFAULT_TRANSCRIPTION_ENGINE
+      ? (whisperModel === "large-v3" ? "Whisper Large-v3" : "Whisper Turbo")
+      : (Object.keys(taskOptions).length ? "已改动转写选项" : "字幕长度、补漏、对齐")),
   ].filter(Boolean).join(" · ");
   const llmFoldSummary = [
     MEDIA_SHORT[request.correction.media],
@@ -664,9 +669,21 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
             <div className="form-grid">
               {localGpuEngine && <label>计算设备<CustomSelect value={request.device} options={deviceOptions(devices)} onChange={(device) => setRequest((current) => ({ ...current, device, gpu_tier: device === "cpu" ? "cpu" : current.gpu_tier === "cpu" ? "auto" : current.gpu_tier }))} /></label>}
               {localGpuEngine && <label>显卡档位<CustomSelect value={request.gpu_tier} options={GPU_TIER_OPTIONS} onChange={(gpu_tier) => setRequest((current) => ({ ...current, gpu_tier }))} /></label>}
-              {optionFields.map((field) => <label key={field.name}>{field.label}<CustomSelect value={asrOptions[field.name] ?? field.initial} options={field.choices} onChange={(value) => setAsrOptions((current) => ({ ...current, [field.name]: value }))} /></label>)}
+              {optionFields.map((field) => (
+                <label key={field.name}>{field.label}
+                  <CustomSelect
+                    ariaLabel={field.label}
+                    value={field.name === "whisper_model" ? whisperModel : asrOptions[field.name] ?? field.initial}
+                    options={field.choices}
+                    onChange={(value) => setAsrOptions((current) => ({ ...current, [field.name]: value }))}
+                  />
+                </label>
+              ))}
               {separationOffered && <label>人声分离<CustomSelect value={request.separate ? "on" : "off"} options={[{ value: "on", label: "开启" }, { value: "off", label: "关闭（输入已是纯人声）", hint: SKIP_SEPARATION_HINT }]} onChange={(value) => setRequest((current) => ({ ...current, separate: value === "on" }))} /></label>}
             </div>
+            {transcriptionEngine === DEFAULT_TRANSCRIPTION_ENGINE && (
+              <p className="transcription-note">{WHISPER_MODEL_HINT} 这里的选择仅对本次任务生效。</p>
+            )}
           </Fold>}
         </>}
       </section>

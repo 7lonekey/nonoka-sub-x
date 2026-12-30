@@ -73,6 +73,9 @@ function keyState(settings: FineSubSettingsState | null, name: string): FineSubK
 function tooltipFor(item: EngineChoice, provision: RuntimeProvisionState | null): string {
   const parts = [KIND_NOTES[item.kind]];
   if (item.id === DEFAULT_TRANSCRIPTION_ENGINE || item.id === CLOUD_TRANSCRIPTION_ENGINE) parts.unshift(WHISPER_NOTE);
+  if (item.id === DEFAULT_TRANSCRIPTION_ENGINE) {
+    parts.push("在「Whisper 权重」中设置默认模型，也可以在任务的「更多选项」中临时切换。");
+  }
   if (item.id === "moss-local") {
     parts.push("需要 NVIDIA RTX 30 系及以上显卡，约 8 GB 显存。");
   }
@@ -207,6 +210,9 @@ export function TranscriptionEngineSection(props: TranscriptionEngineSectionProp
                 <div className="engine-row-title">
                   <strong>{item.label}</strong>
                   <small className={`engine-kind engine-kind-${item.kind}`}>{KIND_TAGS[item.kind]}</small>
+                  {item.id === DEFAULT_TRANSCRIPTION_ENGINE && settings?.engineOptions?.[item.id]?.whisperModel === "large-v3" && (
+                    <small className="engine-kind">Large-v3</small>
+                  )}
                   {selected && <small className="engine-current">当前</small>}
                   <InfoTip text={tip} label={item.label} />
                 </div>
@@ -217,7 +223,7 @@ export function TranscriptionEngineSection(props: TranscriptionEngineSectionProp
                       className="quiet-button engine-action-btn"
                       onClick={() => setModalEngineId(item.id)}
                     >
-                      {item.keys.length > 0 ? "配置 Key" : "设置"}
+                      {item.id === DEFAULT_TRANSCRIPTION_ENGINE ? "Whisper 权重" : item.keys.length > 0 ? "配置 Key" : "设置"}
                     </button>
                   )}
                   {item.kind === "cloud-service" && !item.ready && (
@@ -364,6 +370,9 @@ export function TranscriptionEngineSection(props: TranscriptionEngineSectionProp
                     <div className="modal-key-item" key={setting.name}>
                       <div className="modal-key-item-top"><strong>{setting.label}</strong></div>
                       <p className="modal-key-desc">{setting.hint}</p>
+                      {setting.name === "whisperModel" && (
+                        <p className="modal-key-desc">切换权重后仍可使用人声分离、Qwen 校验和说话人分离。单次任务可在「更多选项」中另选权重。</p>
+                      )}
                       <CustomSelect
                         ariaLabel={setting.label}
                         value={value}

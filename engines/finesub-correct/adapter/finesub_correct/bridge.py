@@ -186,6 +186,9 @@ CLASSIFICATION: tuple[Row, ...] = (
             "FINESUB_AZURE_SPEECH_ENDPOINT", "FINESUB_KEY_VERCEL_STT", "ELEVENLABS", "QWEN_ASR"),
     # -- the model libraries' own, never written ---------------------------------------------------------------
     *_rows("absent", _ALL,
+            "local Whisper search roots are resolved by the worker; only the selected path enters the job",
+            "NONOKA_WHISPER_LARGE_V3_DIR", "NONOKA_LOCAL_MODEL_DIRS"),
+    *_rows("absent", _ALL,
             "Hugging Face: everything but HF_HOME, the token and offline is the libraries' default; "
             "an endpoint or another cache would move what is loaded",
             "HF_ENDPOINT", "HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE", "HUGGINGFACE_HUB_VERBOSITY",
