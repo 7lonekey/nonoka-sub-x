@@ -56,10 +56,12 @@ from .engines import (
     MOSS_LOCAL,
     MOSS_PRO,
     QWEN,
+    QWEN3_LOCAL,
     ROWS_BACKENDS,
     SCRIBE,
     SCRIPT_CHECKED,
     SEGMENT_BACKENDS,
+    WHISPER_HQ,
     JointAsrError,
     resolve_backend,
 )
@@ -86,8 +88,15 @@ ALIGNER_MODES = ("auto", "on", "off")
 #: Qwen3-ForcedAligner's languages, as `--language` codes (transformers' `FORCED_ALIGNER_LANGUAGES`).
 ALIGNER_LANGUAGES = frozenset({"zh", "yue", "en", "ja", "ko", "fr", "de", "it", "pt", "ru", "es"})
 #: The provider's name as the user sees it, for the notices.
-PROVIDER_NAMES = {MAI2: "MAI-Transcribe-2.5", GEMINI_TRANSCRIBE: "Gemini Transcribe 1", MOSS_PRO: "MOSS Pro",
-                  SCRIBE: "ElevenLabs Scribe", QWEN: "Qwen-Audio 3.1 ASR"}
+PROVIDER_NAMES = {
+    MAI2: "MAI-Transcribe-2.5",
+    GEMINI_TRANSCRIBE: "Gemini Transcribe 1",
+    MOSS_PRO: "MOSS Pro",
+    SCRIBE: "ElevenLabs Scribe",
+    QWEN: "Qwen-Audio 3.1 ASR",
+    QWEN3_LOCAL: "Qwen3-ASR 1.7B（高精度）",
+    WHISPER_HQ: "Whisper Large-v3（全量高精度）",
+}
 
 #: Each backend's engine, `module:class`: what `child` starts in the layer, and whose keys a job needs.
 ENGINE_CLASSES = {
@@ -97,6 +106,8 @@ ENGINE_CLASSES = {
     SCRIBE: "scribe:ScribeEngine",
     QWEN: "qwen:QwenEngine",
     MOSS_LOCAL: "moss_local:MossLocalEngine",
+    QWEN3_LOCAL: "qwen3_local:Qwen3LocalEngine",
+    WHISPER_HQ: "whisper_hq:WhisperHqEngine",
     MOSS_DIAR_ALIGNER: "moss_local:MossDiarizationAlignerEngine",
 }
 
@@ -381,12 +392,22 @@ def transcribe(backend: str, source: Path, *, cache_root: Path, language: str | 
 
         return moss_local.transcribe(source, language=language, duration=duration, gpu_tier=gpu_tier,
                                      device=device, speech=speech)
+    if backend == QWEN3_LOCAL:
+        from .engines import qwen3_local
+
+        return qwen3_local.transcribe(source, language=language, duration=duration, gpu_tier=gpu_tier,
+                                      device=device, speech=speech, voiceprints=voiceprints)
+    if backend == WHISPER_HQ:
+        from .engines import whisper_hq
+
+        return whisper_hq.transcribe(source, language=language, duration=duration, gpu_tier=gpu_tier,
+                                     device=device, speech=speech, voiceprints=voiceprints)
     raise ValueError(f"not a joint ASR backend: {backend!r}")
 
 
 def repairs(backend: str) -> bool:
-    """Whether the repair mode does anything on `backend`: the MOSS backends keep their own re-asks."""
-    return backend not in (MOSS_PRO, MOSS_LOCAL)
+    """Whether the repair mode does anything on `backend`: local GPU & MOSS backends handle coverage directly."""
+    return backend not in (MOSS_PRO, MOSS_LOCAL, QWEN3_LOCAL, WHISPER_HQ)
 
 
 # --- lines ------------------------------------------------------------------------------------------------

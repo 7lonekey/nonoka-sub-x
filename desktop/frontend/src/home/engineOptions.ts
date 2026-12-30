@@ -51,6 +51,8 @@ const FIELDS: Record<string, EngineOptionField[]> = {
   "qwen-asr": [LENGTH, REPAIR, SONG, ALIGNER, FALLBACK, OVERLAP],
   "moss-pro": [LENGTH, SONG, ALIGNER, FALLBACK, OVERLAP],
   "moss-local": [LENGTH, SONG, ALIGNER, OVERLAP],
+  "qwen3-asr-local": [LENGTH, SONG, ALIGNER, OVERLAP],
+  "whisper-large-v3": [LENGTH, SONG, OVERLAP],
   "moss-diarization-aligner": [LENGTH, REPAIR, SONG, OVERLAP],
 };
 

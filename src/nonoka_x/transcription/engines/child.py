@@ -51,16 +51,26 @@ def request(engine_id: str, job: TranscriptionJob, *, key_names: Iterable[str], 
     """What the child is told (module docstring)."""
     from ..enhance import MODELS
     from .moss_local import MODEL_NAME
+    from . import qwen3_local, whisper_hq
 
     from .. import keys
 
     models = dict.fromkeys([MODEL_NAME, *(name for names in MODELS.values() for name in names)])
+    found_models = _found(runtime.model_dir, models)
+    for model_id, resolver in (
+        (qwen3_local.MODEL_NAME, qwen3_local.resolve_model_dir),
+        (whisper_hq.MODEL_NAME, whisper_hq.resolve_model_dir),
+    ):
+        if model_id not in found_models:
+            resolved = resolver(runtime)
+            if resolved is not None:
+                found_models[model_id] = str(resolved)
     if store is not None:
         keys.register_key_specs()
     return {
         "engine": engine_id,
         "job": job.to_dict(),
-        "models": _found(runtime.model_dir, models),
+        "models": found_models,
         "tools": _found(runtime.tool_path, TOOLS),
         "keys": {name: [{"label": entry.label, "value": entry.value} for entry in store.key_pool(name)]
                  for name in key_names} if store is not None else {},
@@ -74,6 +84,10 @@ def environment(runtime: Any) -> dict[str, str]:
     env["PYTHONPATH"] = os.pathsep.join(part for part in (str(src_root), env.get("PYTHONPATH", "")) if part)
     env["HF_HUB_OFFLINE"] = "1"
     env["PYTHONUTF8"] = "1"
+    for var in ("NONOKA_QWEN3_ASR_1_7B_DIR", "NONOKA_WHISPER_LARGE_V3_DIR", "NONOKA_LOCAL_MODEL_DIRS"):
+        value = os.environ.get(var, "").strip()
+        if value:
+            env[var] = value
     cache_root = getattr(getattr(getattr(runtime, "layers", None), "paths", None), "cache", None)
     if isinstance(cache_root, Path):
         triton_cache = cache_root / "moss-local" / "triton"

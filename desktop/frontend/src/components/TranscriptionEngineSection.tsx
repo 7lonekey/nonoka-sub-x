@@ -76,6 +76,12 @@ function tooltipFor(item: EngineChoice, provision: RuntimeProvisionState | null)
   if (item.id === "moss-local") {
     parts.push("需要 NVIDIA RTX 30 系及以上显卡，约 8 GB 显存。");
   }
+  if (item.id === "qwen3-asr-local") {
+    parts.push("基于 Qwen/Qwen3-ASR-1.7B-hf，多语种与中日英高精度识别，搭配 Qwen3-ForcedAligner 对齐与声纹分轨（约 6 GB 显存）。");
+  }
+  if (item.id === "whisper-large-v3") {
+    parts.push("基于完整 32 层 Systran/faster-whisper-large-v3（非 turbo），beam=5 高精度解码并支持声纹分轨（约 5 GB 显存）。");
+  }
   if (item.kind === "local-gpu") parts.push("NVIDIA 驱动要 580 或更新。");
   if (item.billing) parts.push(item.billing);
   if (item.kind === "local-gpu") {

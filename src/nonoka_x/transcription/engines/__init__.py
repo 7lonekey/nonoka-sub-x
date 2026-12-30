@@ -27,11 +27,13 @@ MAI2 = "mai2"
 GEMINI_TRANSCRIBE = "gemini-transcribe"
 MOSS_PRO = "moss-pro"
 MOSS_LOCAL = "moss-local"
+QWEN3_LOCAL = "qwen3-asr-local"
+WHISPER_HQ = "whisper-large-v3"
 SCRIBE = "scribe"
 QWEN = "qwen-asr"
 MOSS_DIAR_ALIGNER = "moss-diarization-aligner"
 
-BACKENDS = (MAI2, GEMINI_TRANSCRIBE, MOSS_PRO, MOSS_LOCAL, SCRIBE, QWEN, MOSS_DIAR_ALIGNER)
+BACKENDS = (MAI2, GEMINI_TRANSCRIBE, MOSS_PRO, MOSS_LOCAL, QWEN3_LOCAL, WHISPER_HQ, SCRIBE, QWEN, MOSS_DIAR_ALIGNER)
 #: Where `moss-diarization-aligner` takes its lines from: the word backends.
 ROWS_BACKENDS = (MAI2, SCRIBE, GEMINI_TRANSCRIBE)
 #: Backends whose answers are checked against the task's language (`wrongscript`): what the fallback applies to.
@@ -39,15 +41,22 @@ SCRIPT_CHECKED = (MOSS_PRO, QWEN)
 #: What the fallback may name (`..fallback`): the word backends.
 FALLBACK_BACKENDS = ROWS_BACKENDS
 #: Backends computing on this machine's GPU.
-GPU_BACKENDS = (MOSS_LOCAL, MOSS_DIAR_ALIGNER)
+GPU_BACKENDS = (MOSS_LOCAL, QWEN3_LOCAL, WHISPER_HQ, MOSS_DIAR_ALIGNER)
 #: Backends running local MOSS: they need its card (checked before anything is spent) and take GPU_LOCK.
 LOCAL_MOSS_BACKENDS = (MOSS_LOCAL, MOSS_DIAR_ALIGNER)
 #: Backends whose transcript comes in segments (segment times, one speaker each, overlapping across speakers):
 #: their units are timed by Silero (S5b) or the forced aligner (S6b), and each turn is split on its own. Qwen's
 #: sentences are taken as segments (its words abut, so its sentence edges are the times it gets right).
-SEGMENT_BACKENDS = (MOSS_PRO, MOSS_LOCAL, QWEN)
+SEGMENT_BACKENDS = (MOSS_PRO, MOSS_LOCAL, QWEN, QWEN3_LOCAL)
 #: The short names follow the provider's current model. `moss` is MOSS Pro.
-ALIASES = {"gemini": GEMINI_TRANSCRIBE, "moss": MOSS_PRO, "qwen": QWEN}
+ALIASES = {
+    "gemini": GEMINI_TRANSCRIBE,
+    "moss": MOSS_PRO,
+    "qwen": QWEN,
+    "qwen3-local": QWEN3_LOCAL,
+    "qwen3-asr-1.7b": QWEN3_LOCAL,
+    "whisper-hq": WHISPER_HQ,
+}
 
 
 def resolve_backend(name: str) -> str:

@@ -52,6 +52,8 @@ export function formatTaskDate(value: number | string): string {
 const TRANSCRIPTION_ENGINE_LABELS: Record<string, string> = {
   [DEFAULT_TRANSCRIPTION_ENGINE]: "Whisper 工程",
   [CLOUD_TRANSCRIPTION_ENGINE]: "Whisper 工程",
+  "qwen3-asr-local": "Qwen3-ASR 1.7B（高精度）",
+  "whisper-large-v3": "Whisper Large-v3（全量高精度）",
   "moss-local": "MOSS 0.9B",
   mai2: "MAI-Transcribe-2.5",
   "gemini-transcribe": "Gemini Transcribe 1",
