@@ -118,8 +118,9 @@ class LocalProviderTests(ProviderFixture):
 
     def test_completed_task_cleans_in_progress_progress_message(self) -> None:
         provider = self.provider()
-        task = provider.start(self.request())
-        task_id = task["task_id"]
+        # This test drives both state changes itself. A live worker would overwrite its progress.
+        with patch.object(provider, "_spawn"):
+            task_id = provider.start(self.request())["task_id"]
         provider._update_progress(task_id, "stage", {"stage": "final-srt", "message": "正在处理"})
         self.assertEqual(provider.status(task_id)["progress"]["message"], "正在处理")
         provider._set_state(task_id, "completed")
@@ -1243,6 +1244,11 @@ class ToolsOnly:
 class EngineSelectionTests(ProviderFixture):
     """`transcription.engine` (WP5): validation, readiness per engine, capabilities, keys."""
 
+    ENGINE_IDS = [
+        "finesub", "qwen3-asr-local", "whisper-large-v3", "moss-local", "mai2",
+        "gemini-transcribe", "moss-pro", "scribe", "qwen-asr", "moss-diarization-aligner",
+    ]
+
     def mai2(self, target: str = "final-srt", **extra) -> dict:  # noqa: ANN003
         request = self.request()
         request.update(target=target, transcription={"engine": "mai2", "options": {"split_length_scale": 1.2}})
@@ -1277,6 +1283,46 @@ class EngineSelectionTests(ProviderFixture):
             with self.subTest(block=block), self.assertRaises(ProviderError) as caught:
                 validate_request(request)
             self.assertEqual(caught.exception.code, code)
+
+    def test_local_hq_separation_agrees_in_provider_and_worker(self) -> None:
+        from nonoka_x.local_provider import validate_request
+        from nonoka_x.worker import transcription_job
+
+        for engine in ("whisper-large-v3", "qwen3-asr-local", "finesub"):
+            default = engine == "finesub"
+            for top, nested, expected in (
+                ({}, {}, default),
+                ({}, {"separate": True}, True),
+                ({}, {"separate": False}, default),
+                ({"separate": False}, {"separate": True}, False),
+                ({"separate": True}, {"separate": False}, True),
+            ):
+                with self.subTest(engine=engine, top=top, nested=nested):
+                    request = {**self.request(), **top, "transcription": {"engine": engine, "options": nested}}
+                    validated = validate_request(request)
+                    self.assertIs(validated["separate"], expected)
+                    for value in (request, validated):
+                        job = transcription_job(value, self.root, "task", title="clip", gpu_tier="auto")
+                        self.assertIs(job.options["separate"], expected)
+
+    def test_local_hq_separation_rejects_non_boolean_values(self) -> None:
+        from nonoka_x.local_provider import validate_request
+        from nonoka_x.transcription import ContractError
+        from nonoka_x.worker import transcription_job
+
+        for engine in ("whisper-large-v3", "qwen3-asr-local"):
+            for value in ("false", 0, 1, None):
+                for nested in (False, True):
+                    with self.subTest(engine=engine, value=value, nested=nested):
+                        options = {"separate": value} if nested else {"separate": True}
+                        request = {**self.request(), "transcription": {"engine": engine, "options": options}}
+                        if not nested:
+                            request["separate"] = value
+                        with self.assertRaisesRegex(ProviderError, "separate must be a boolean") as caught:
+                            validate_request(request)
+                        self.assertEqual(caught.exception.code, "invalid_request")
+                        with self.assertRaisesRegex(ContractError, "separate must be a boolean"):
+                            transcription_job(request, self.root, "task", title="clip", gpu_tier="auto")
 
     def test_a_cloud_engine_drops_what_it_cannot_use(self) -> None:
         from nonoka_x.local_provider import dropped_fields, validate_request
@@ -1723,8 +1769,14 @@ class EngineSelectionTests(ProviderFixture):
         with self.no_gpu_no_harness_probe(), patch("nonoka_x.local_provider.sys.platform", "win32"):
             capabilities = provider.get_capabilities()
         engines = {item["id"]: item for item in capabilities["transcription_engines"]}
-        self.assertEqual(list(engines), ["finesub", "moss-local", "mai2", "gemini-transcribe", "moss-pro", "scribe", "qwen-asr",
-                          "moss-diarization-aligner"])
+        self.assertEqual(list(engines), self.ENGINE_IDS)
+        for engine_id in ("qwen3-asr-local", "whisper-large-v3"):
+            with self.subTest(engine=engine_id):
+                engine = engines[engine_id]
+                self.assertEqual(engine["kind"], "local-gpu")
+                self.assertTrue(engine["features"]["separate"])
+                self.assertFalse(engine["ready"])
+                self.assertEqual(engine["layers"], {"required": ["tools", "python"], "optional": ["models", "models-joint"]})
         self.assertEqual(engines["moss-local"]["label"], "MOSS 0.9B")
         self.assertEqual(engines["moss-local"]["kind"], "local-gpu")
         self.assertEqual(engines["mai2"]["kind"], "cloud-api")
@@ -1814,12 +1866,11 @@ class EngineSelectionTests(ProviderFixture):
         with patch("nonoka_x.config.ConfigStore.open", side_effect=open_store):
             context = worker.engine_context(self.root, None, ROOT / "engines")
             transcription_engines, correction_engines = worker.build_engines(**context)
-            self.assertEqual([engine.spec.id for engine in transcription_engines],
-                             ["finesub", "moss-local", "mai2", "gemini-transcribe", "moss-pro", "scribe", "qwen-asr",
-                          "moss-diarization-aligner"])
+            self.assertEqual([engine.spec.id for engine in transcription_engines], self.ENGINE_IDS)
             self.assertEqual([engine.spec.id for engine in correction_engines], ["finesub"])
             # Nothing is opened until an engine asks.
             self.assertEqual(opened, [])
-            self.assertEqual(transcription_engines[2]._store.key_pool("MOSS_PRO"), ("pool", "MOSS_PRO"))
+            mai2 = next(engine for engine in transcription_engines if engine.spec.id == "mai2")
+            self.assertEqual(mai2._store.key_pool("MOSS_PRO"), ("pool", "MOSS_PRO"))
             self.assertEqual(opened, [str(self.root)])
         self.assertEqual(worker.engine_context(None, None, ROOT), {"store": None, "runtime": None})

@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -16,7 +17,7 @@ import pytest
 
 from nonoka_x import config
 from nonoka_x.transcription import TranscriptionJob, read_transcript
-from nonoka_x.transcription.engines import JointAsrError, child, cloud, mai2
+from nonoka_x.transcription.engines import JointAsrError, child, cloud, mai2, qwen3_local, whisper_hq
 from tests.joint_support import Report
 from tests.test_engine_mai2 import SOURCE, job_for, load
 
@@ -77,6 +78,52 @@ class Steps(Report):
 def job(tmp_path: Path) -> TranscriptionJob:
     return TranscriptionJob(source=tmp_path / "a.wav", target="raw-srt", task_dir=tmp_path,
                             cache_dir=tmp_path / "cache", language="ja", options={})
+
+
+@pytest.fixture
+def model_runtime(monkeypatch, tmp_path):
+    # Only the managed directories participate, never a developer's model cache.
+    for engine in (qwen3_local, whisper_hq):
+        monkeypatch.setattr(engine, "resolve_model_dir", lambda runtime: tmp_path)
+    return Runtime(tmp_path)
+
+
+@pytest.mark.parametrize("engine", ["whisper-large-v3", "qwen3-asr-local"])
+def test_separator_directory_and_switch_reach_the_child(engine, model_runtime, tmp_path):
+    directory = tmp_path / "分离模型"
+    directory.mkdir()
+    model_runtime.model_dir = lambda name: directory if name == "separator" else None
+    task = replace(job(tmp_path), options={"separate": True})
+    payload = child.request(engine, task, key_names=(), store=None, runtime=model_runtime)
+    told = json.loads(json.dumps(payload))
+    assert TranscriptionJob.from_dict(told["job"]).options["separate"] is True
+    assert child._Runtime(told["models"], told["tools"]).model_dir("separator") == directory
+
+
+@pytest.mark.parametrize("engine", ["whisper-large-v3", "qwen3-asr-local"])
+@pytest.mark.parametrize("error", [None, LookupError, FileNotFoundError, PermissionError])
+def test_optional_separator_lookup_cannot_block_the_child(engine, error, model_runtime, tmp_path):
+    def lookup(name):
+        if name == "separator" and error:
+            raise error(name)
+        return None
+
+    model_runtime.model_dir = lookup
+    payload = child.request(engine, replace(job(tmp_path), options={"separate": True}),
+                            key_names=(), store=None, runtime=model_runtime)
+    assert "separator" not in payload["models"]
+    assert payload["models"][engine] == str(tmp_path)
+    assert payload["job"]["options"]["separate"] is True
+
+
+def test_other_children_do_not_query_the_separator(model_runtime, tmp_path):
+    def lookup(name):
+        assert name != "separator"
+
+    model_runtime.model_dir = lookup
+    for engine in ("moss-local", "mai2"):
+        payload = child.request(engine, job(tmp_path), key_names=(), store=None, runtime=model_runtime)
+        assert "separator" not in payload["models"]
 
 
 def run_code(monkeypatch, tmp_path: Path, code: str, report: Any) -> Any:

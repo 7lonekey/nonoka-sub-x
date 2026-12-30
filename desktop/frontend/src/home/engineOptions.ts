@@ -16,6 +16,25 @@ export type EngineOptionValues = Partial<Record<EngineOptionField["name"], strin
 
 const ON_OFF = [{ value: "on", label: "开启" }, { value: "off", label: "关闭" }];
 
+// 人声分离始终写入 TaskRequest.separate，不放进 FIELDS 或 transcription.options。
+const OPTIONAL_SEPARATION = {
+  initial: false,
+  choices: ON_OFF,
+  hint: "人声分离默认关闭。背景音乐或音效较响时，可开启本机 BS-RoFormer 分离人声。模型缺失或分离失败时会用原音频继续转写。",
+};
+const DEFAULT_SEPARATION = {
+  initial: true,
+  choices: [
+    { value: "on", label: "开启" },
+    { value: "off", label: "关闭（输入已是纯人声）", hint: "仅在输入本身就是纯人声（已分离的人声轨、录音棚干声）时关闭，否则可能影响识别质量。" },
+  ],
+  hint: "",
+};
+
+export function separationForEngine(engine: string) {
+  return engine === "whisper-large-v3" || engine === "qwen3-asr-local" ? OPTIONAL_SEPARATION : DEFAULT_SEPARATION;
+}
+
 export const WHISPER_MODEL: EngineOptionField = {
   name: "whisper_model", label: "Whisper 权重", initial: "default",
   choices: [

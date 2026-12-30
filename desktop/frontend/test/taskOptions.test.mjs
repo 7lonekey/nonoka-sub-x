@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { engineLabelsSpeakers, engineOptionFields, engineOptions, whisperModelValue } from "../src/home/engineOptions.ts";
+import { engineLabelsSpeakers, engineOptionFields, engineOptions, separationForEngine, whisperModelValue } from "../src/home/engineOptions.ts";
 import { baseEngine, engineBoostView, engineSettings, engineSettingUpdate, engineSettingValue } from "../src/components/engineChoices.ts";
 import { needsJudge, newSideTrack, parseOffset, sideTrackProblem, sideTrackRequest } from "../src/home/sideTracks.ts";
 import { defaultTaskRequest, rebindRequest, requestForTranscriptionEngine } from "../src/home/defaultRequest.ts";
+import { LocalExecutionProvider } from "../src/providers/localProvider.ts";
 
 const entry = { id: "loc_1", sourcePath: "/v/a.mp4", title: "a", fingerprint: "f", duration: 60 };
 
@@ -61,6 +62,75 @@ test("full Whisper weights reach local batches but never cloud, standalone engin
     assert.ok(!engineOptionFields(engine).some((field) => field.name === "whisper_model"));
     assert.ok(!engineSettings(engine).some((setting) => setting.name === "whisperModel"));
   }
+});
+
+const localHq = ["whisper-large-v3", "qwen3-asr-local"];
+
+for (const engine of localHq) {
+  test(`${engine} offers one optional top-level separation switch for single and batch tasks`, async () => {
+    const initial = defaultTaskRequest(entry, engine);
+    assert.equal(initial.separate, false);
+    assert.equal(initial.transcription.engine, engine);
+    assert.equal(requestForTranscriptionEngine(engine, defaultTaskRequest(entry), entry).separate, false);
+    assert.ok(!engineOptionFields(engine).some((field) => field.name === "separate"));
+    assert.ok(!engineSettings(engine).some((setting) => setting.name === "separate"));
+    const { choices, hint } = separationForEngine(engine);
+    assert.deepEqual(choices.map(({ label }) => label), ["开启", "关闭"]);
+    assert.match(hint, /默认关闭.*BS-RoFormer.*原音频/);
+
+    const options = engineOptions(engine, { separate: "on", split_length_scale: "0.8" });
+    assert.deepEqual(options, { split_length_scale: 0.8 });
+    const sent = [];
+    const provider = new LocalExecutionProvider({
+      async StartTask(request) {
+        sent.push(JSON.parse(JSON.stringify(request)));
+        return { schema: 1, provider: "local", task_id: "mock" };
+      },
+    });
+    for (const separate of [false, true]) {
+      const single = requestForTranscriptionEngine(engine, initial, entry, false, options, { [engine]: separate });
+      await provider.start(single);
+      assert.equal(sent.at(-1).separate, separate);
+      assert.deepEqual(sent.at(-1).transcription, { engine, options });
+      assert.equal(requestForTranscriptionEngine(engine, single, entry).separate, separate);
+      const batch = rebindRequest(single, { ...entry, id: "loc_2" });
+      assert.equal(batch.source.video_id, "loc_2");
+      assert.equal(batch.separate, separate);
+      assert.deepEqual(batch.transcription, single.transcription);
+    }
+  });
+}
+
+test("changing engines keeps each separation choice in its own draft", () => {
+  const [whisper, qwen] = localHq;
+  const choices = { [whisper]: true, finesub: false };
+  const draft = defaultTaskRequest(entry);
+  const choose = (engine) => requestForTranscriptionEngine(engine, draft, entry, false, {}, choices);
+  assert.equal(choose(whisper).separate, true);
+  assert.equal(choose(qwen).separate, false);
+  assert.equal(choose("finesub").separate, false);
+  assert.equal(choose("finesub-cloud").separate, true);
+  assert.equal(choose(whisper).separate, true);
+  assert.equal(requestForTranscriptionEngine(qwen, choose(whisper), entry).separate, false);
+  assert.equal(draft.separate, true);
+});
+
+test("returning from local HQ restores the other engines' defaults and translation stays on FineSub", () => {
+  const hq = defaultTaskRequest(entry, "qwen3-asr-local");
+  for (const engine of ["finesub", "finesub-cloud", "mai2", "moss-local", "qwen-asr"]) {
+    const request = requestForTranscriptionEngine(engine, hq, entry);
+    assert.equal(request.separate, true, engine);
+    assert.equal(request.transcription.engine, engine);
+    assert.equal(rebindRequest(request, entry).separate, true);
+  }
+  assert.match(separationForEngine("finesub").choices[1].label, /纯人声/);
+  const cloud = defaultTaskRequest(entry, "finesub-cloud");
+  const local = requestForTranscriptionEngine("whisper-large-v3", cloud, entry);
+  assert.equal(local.separate, false);
+  assert.equal(local.source.kind, "local_file");
+  const translation = requestForTranscriptionEngine("qwen3-asr-local", hq, entry, true);
+  assert.deepEqual(translation.transcription, { engine: "finesub", options: {} });
+  assert.equal(translation.separate, true);
 });
 
 test("the engine's options go into the request of that engine alone", () => {

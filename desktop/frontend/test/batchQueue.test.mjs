@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { BatchQueue } from "../src/home/batchQueue.ts";
-import { defaultTaskRequest, requestForEngine } from "../src/home/defaultRequest.ts";
+import { defaultTaskRequest, requestForEngine, requestForTranscriptionEngine } from "../src/home/defaultRequest.ts";
 
 const entry = (id, extra = {}) => ({
   id, title: id, sourcePath: `/v/${id}.mp4`, fingerprint: `fp-${id}`, duration: 60,
@@ -71,6 +71,25 @@ test("videos run one at a time with the shared settings on their own file", asyn
   await r.queue.tick();
   assert.deepEqual(r.statuses(), { a: "done", b: "done" });
   assert.equal(r.queue.current().active, false);
+});
+
+test("queued local HQ tasks keep the chosen separation flag when each file starts", async () => {
+  for (const engine of ["whisper-large-v3", "qwen3-asr-local"]) {
+    const media = [entry("a"), entry("b")];
+    const r = rig({ media });
+    await r.queue.load();
+    const draft = defaultTaskRequest(media[0]);
+    const request = (choices) => requestForTranscriptionEngine(engine, draft, media[0], false, {}, choices);
+    r.queue.enqueue([
+      { entry: media[0], request: request({}) },
+      { entry: media[1], request: request({ [engine]: true }) },
+    ]);
+    await settle();
+    r.end("t1", "completed");
+    await r.queue.tick();
+    const sent = [...r.tasks.values()].map(({ request }) => [request.source.video_id, request.separate, request.transcription]);
+    assert.deepEqual(sent, [["a", false, { engine, options: {} }], ["b", true, { engine, options: {} }]]);
+  }
 });
 
 test("one failed video does not stop the rest, and a retry continues its task", async () => {

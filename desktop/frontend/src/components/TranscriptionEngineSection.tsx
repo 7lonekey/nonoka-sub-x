@@ -4,6 +4,7 @@ import type { Dispatch, SetStateAction } from "react";
 import type { RuntimeProvisionState } from "../bridge/runtime.ts";
 import type { FineSubKeyState, FineSubSettingsState } from "../bridge/settings.ts";
 import { transcriptionEngineLabel } from "../app/format.ts";
+import { separationForEngine } from "../home/engineOptions.ts";
 import { CLOUD_TRANSCRIPTION_ENGINE, DEFAULT_TRANSCRIPTION_ENGINE } from "../providers/types.ts";
 import { baseEngine, BOOST_ENGINE, engineBoostView, engineSettings, engineSettingUpdate, engineSettingValue, type EngineChoice } from "./engineChoices.ts";
 import { CustomSelect } from "./CustomSelect.tsx";
@@ -84,6 +85,9 @@ function tooltipFor(item: EngineChoice, provision: RuntimeProvisionState | null)
   }
   if (item.id === "whisper-large-v3") {
     parts.push("基于完整 32 层 Systran/faster-whisper-large-v3（非 turbo），beam=5 高精度解码并支持声纹分轨（约 5 GB 显存）。");
+  }
+  if (!separationForEngine(item.id).initial) {
+    parts.push("人声分离默认关闭，可在转写任务的「更多选项」中开启。");
   }
   if (item.kind === "local-gpu") parts.push("NVIDIA 驱动要 580 或更新。");
   if (item.billing) parts.push(item.billing);

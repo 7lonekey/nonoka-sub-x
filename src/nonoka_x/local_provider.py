@@ -665,6 +665,8 @@ def validate_request(value: Mapping[str, Any], *, engines: Mapping[str, Any] | N
     is added when it has none.
     """
 
+    from .transcription import ContractError, requested_separation
+
     request = json.loads(json.dumps(value))
     if request.get("schema") != 1:
         raise ProviderError("unsupported_schema", "TaskRequest.schema must be 1")
@@ -723,12 +725,10 @@ def validate_request(value: Mapping[str, Any], *, engines: Mapping[str, Any] | N
     # profile through to it, so this field survives only as a contract check:
     # a request asking for the cloud's cost tier is asking for something local
     # execution does not have, and saying so beats silently running quality.
-    # Separation on unless the caller says the input is already a vocal
-    # track. Refused rather than coerced when it is not a bool: skipping it
-    # by accident costs the whole recognition quality and reports nothing.
-    separate = request.setdefault("separate", True)
-    if not isinstance(separate, bool):
-        raise ProviderError("invalid_request", "separate must be a boolean")
+    try:
+        request["separate"] = requested_separation(request)
+    except ContractError as exc:
+        raise ProviderError("invalid_request", str(exc)) from exc
     # Optional per-run model pin, the engine's `--llm-model`. A string pins
     # every task group, a table pins the ones it names. The names themselves
     # are the route loader's to validate -- it owns the list and its error
@@ -1850,7 +1850,10 @@ class LocalProvider:
 
     def status(self, task_id: str) -> dict[str, Any]:
         try:
-            value = _read_json_when_free(self._task_dir(task_id) / "snapshot.json")
+            # A shared filesystem may briefly report a missing name during a worker's
+            # snapshot replacement. Read under the same reentrant lock as the writer.
+            with self._lock:
+                value = _read_json_when_free(self._task_dir(task_id) / "snapshot.json")
         except FileNotFoundError as exc:
             raise ProviderError("task_not_found", f"Unknown task: {task_id}", http_status=404) from exc
         if "started_at" not in value:

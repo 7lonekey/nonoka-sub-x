@@ -622,7 +622,7 @@ def transcription_job(
     """
 
     from .settings import TASK_GROUPS_BY_ROUTE
-    from .transcription import DEFAULT_ENGINE, TranscriptionJob, requested_engine, requested_options
+    from .transcription import DEFAULT_ENGINE, TranscriptionJob, requested_engine, requested_options, requested_separation
 
     source = request["source"]
     options: dict[str, Any] = {
@@ -630,7 +630,7 @@ def transcription_job(
         "title": title,
         "device": request.get("device"),
         "gpu_tier": gpu_tier,
-        "separate": bool(request.get("separate", True)),
+        "separate": requested_separation(request),
         "diarization": request.get("diarization"),
         "extra_info": str((request.get("correction") or {}).get("extra_info") or ""),
         "knowledge": request.get("knowledge", "update"),

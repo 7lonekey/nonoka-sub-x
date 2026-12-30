@@ -2,6 +2,7 @@ import type { MediaEntry } from "../bridge/library.ts";
 import type { ExecutionMode } from "../app/types.ts";
 import type { LocalSource, TaskRequest, TranscriptionRequest } from "../providers/types.ts";
 import { CLOUD_TRANSCRIPTION_ENGINE, DEFAULT_TRANSCRIPTION_ENGINE } from "../providers/types.ts";
+import { separationForEngine } from "./engineOptions.ts";
 
 /**
  * 一份转写设置，两种计算引擎共用。
@@ -10,8 +11,8 @@ import { CLOUD_TRANSCRIPTION_ENGINE, DEFAULT_TRANSCRIPTION_ENGINE } from "../pro
  * 所以除了「谁来识别」之外，两边要的设置完全一样。对话框只编辑这一份；开始任务时
  * 再由 `requestForEngine` 落成对应引擎的 TaskRequest。
  */
-export function defaultTaskRequest(entry: MediaEntry): TaskRequest {
-  return {
+export function defaultTaskRequest(entry: MediaEntry, engine = DEFAULT_TRANSCRIPTION_ENGINE): TaskRequest {
+  return requestForEngine(executionModeFor(engine), {
     schema: 1,
     provider: "local",
     source: localSource(entry),
@@ -19,7 +20,7 @@ export function defaultTaskRequest(entry: MediaEntry): TaskRequest {
     language: "ja",
     device: "cuda",
     gpu_tier: "auto",
-    separate: true,
+    separate: separationForEngine(engine).initial,
     vocal_profile: "quality",
     correction: {
       enabled: true,
@@ -33,8 +34,8 @@ export function defaultTaskRequest(entry: MediaEntry): TaskRequest {
     knowledge: "read",
     knowledge_subjects: [],
     cleanup_intermediate: false,
-    transcription: localTranscription(),
-  };
+    transcription: { engine, options: {} },
+  }, entry);
 }
 
 function localSource(entry: MediaEntry): LocalSource {
@@ -73,7 +74,8 @@ export function requestForEngine(engine: ExecutionMode, request: TaskRequest, en
     const transcription = request.transcription && request.transcription.engine !== CLOUD_TRANSCRIPTION_ENGINE
       ? request.transcription
       : localTranscription();
-    return { ...request, provider: "local", vocal_profile: "quality", transcription };
+    const source = request.source.kind === "local_file" ? request.source : localSource(entry);
+    return { ...request, provider: "local", source, vocal_profile: "quality", transcription };
   }
   return {
     ...request,
@@ -104,10 +106,13 @@ export function executionModeFor(engine: string): ExecutionMode {
  * `{"engine":"finesub","options":{}}`，请求与引擎可选之前只差这一个字段。
  * 日文轴（`sourceTextAxis`）不跑识别，只能在本机走 FineSub 的续跑那条路，
  * 不管选的是哪个引擎。`options` 是「更多选项」里改过的（`engineOptions`），云端没有。
+ * 批量页会跨引擎保留草稿。人声分离只读当前引擎的选择，换引擎时不能继承上一份请求的值。
  */
 export function requestForTranscriptionEngine(engine: string, request: TaskRequest, entry: MediaEntry, sourceTextAxis = false,
-  options: Record<string, unknown> = {}): TaskRequest {
-  const runsOn: ExecutionMode = sourceTextAxis ? "local" : executionModeFor(engine);
-  const transcription = runsOn === "local" && !sourceTextAxis ? { engine, options } : request.transcription;
-  return requestForEngine(runsOn, { ...request, transcription }, entry);
+  options: Record<string, unknown> = {}, separationByEngine: Partial<Record<string, boolean>> = {}): TaskRequest {
+  const transcription = sourceTextAxis ? localTranscription() : { engine, options };
+  const selected = transcription.engine;
+  const sameEngine = selected === (request.transcription?.engine ?? DEFAULT_TRANSCRIPTION_ENGINE);
+  const separate = separationByEngine[selected] ?? (sameEngine ? request.separate : separationForEngine(selected).initial);
+  return requestForEngine(executionModeFor(selected), { ...request, transcription, separate }, entry);
 }

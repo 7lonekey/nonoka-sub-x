@@ -15,12 +15,13 @@ import sys
 import threading
 import time
 from collections import deque
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from ... import config
 from .. import Reporter, TranscriptionJob, TranscriptionResult
-from . import JointAsrError
+from . import SEPARATION_BACKENDS, JointAsrError
 from ..wrongscript import WrongScriptError
 from .cloud import EngineCancelled
 
@@ -57,6 +58,9 @@ def request(engine_id: str, job: TranscriptionJob, *, key_names: Iterable[str], 
 
     models = dict.fromkeys([MODEL_NAME, *(name for names in MODELS.values() for name in names)])
     found_models = _found(runtime.model_dir, models)
+    if engine_id in SEPARATION_BACKENDS:
+        with suppress(OSError):  # An unreadable optional model must not prevent ASR startup.
+            found_models.update(_found(runtime.model_dir, ("separator",)))
     for model_id, resolver in (
         (qwen3_local.MODEL_NAME, qwen3_local.resolve_model_dir),
         (whisper_hq.MODEL_NAME, whisper_hq.resolve_model_dir),

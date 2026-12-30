@@ -42,6 +42,8 @@ SCRIPT_CHECKED = (MOSS_PRO, QWEN)
 FALLBACK_BACKENDS = ROWS_BACKENDS
 #: Backends computing on this machine's GPU.
 GPU_BACKENDS = (MOSS_LOCAL, QWEN3_LOCAL, WHISPER_HQ, MOSS_DIAR_ALIGNER)
+#: Joint ASR backends that can opt into local vocal separation before decoding.
+SEPARATION_BACKENDS = (QWEN3_LOCAL, WHISPER_HQ)
 #: Backends running local MOSS: they need its card (checked before anything is spent) and take GPU_LOCK.
 LOCAL_MOSS_BACKENDS = (MOSS_LOCAL, MOSS_DIAR_ALIGNER)
 #: Backends whose transcript comes in segments (segment times, one speaker each, overlapping across speakers):

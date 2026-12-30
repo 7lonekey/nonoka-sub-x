@@ -167,9 +167,8 @@ export interface TaskRequest {
    */
   gpu_tier: GpuTier;
   /**
-   * 是否跑人声分离。关掉只在输入本身已是纯人声时才对：产物位置与格式不变
-   * （`<stem>-vocal.ogg`，16 kHz 单声道），只是由源音直接转出。本地与云端都支持：
-   * 云端关掉时在 CPU 上转出这条轨，不租分离用的 GPU。
+   * 是否跑人声分离。独立的 Whisper Large-v3 和 Qwen3-ASR 默认关闭，开启后优先识别人声音轨。
+   * 本机和云端 FineSub 默认开启，关闭后直接从源音转出人声轨，云端无需租用分离用的 GPU。
    */
   separate: boolean;
   vocal_profile: "cost" | "quality";

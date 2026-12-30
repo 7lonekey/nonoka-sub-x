@@ -26,6 +26,7 @@ from ..units import Transcript, Turn, Unit
 from . import WHISPER_HQ, JointAsrError
 from .cloud import JOINT_MODELS, MEDIA, CloudEngine, media_issues
 from .local_models import cluster_segment_speakers, resolve_local_model_dir
+from .vocal_sep import vocal_source
 
 if TYPE_CHECKING:
     import numpy as np
@@ -89,6 +90,7 @@ def transcribe(
     device: str | None,
     speech: SpeechSpans | None = None,
     voiceprints: Any | None = None,
+    separate: bool = False,
 ) -> tuple[Transcript, dict[str, Any]]:
     """Transcribe `source` locally with full Whisper Large-v3 (`beam_size=5`, `word_timestamps=True`)."""
 
@@ -111,8 +113,9 @@ def transcribe(
     compute_type = "float16" if use_cuda else "int8"
 
     report = current_reporter()
-    report.stage("asr", "正在读取音频")
-    audio = _decode_audio(source)
+    with vocal_source(source, separate=separate) as path:
+        report.stage("asr", "正在读取音频")
+        audio = _decode_audio(path)
     lang_code = (language or "").strip().lower().split("-")[0] or None
 
     raw_segments: list[dict[str, Any]] = []
@@ -221,14 +224,14 @@ SPEC = EngineSpec(
     features=EngineFeatures(
         speakers=True,
         word_timestamps=True,
-        separate=False,
+        separate=True,
         diarization_levels=DIARIZATION_LEVELS,
     ),
     keys=(),
     environment=EngineEnvironment(
         components=(ASR_RUNTIME, MEDIA),
         models=(),
-        optional_models=("speaker-embedding", *JOINT_MODELS),
+        optional_models=("speaker-embedding", "separator", *JOINT_MODELS),
         gpu="required",
     ),
     billing="",

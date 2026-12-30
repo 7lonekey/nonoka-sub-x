@@ -61,6 +61,7 @@ from .engines import (
     SCRIBE,
     SCRIPT_CHECKED,
     SEGMENT_BACKENDS,
+    SEPARATION_BACKENDS,
     WHISPER_HQ,
     JointAsrError,
     resolve_backend,
@@ -143,6 +144,8 @@ class Options:
     paid: bool | None = None
     gpu_tier: str | None = None
     device: str | None = None
+    #: Run local vocal separation before high-precision ASR.
+    separate: bool = False
 
 
 def _flag(options: Mapping[str, Any], name: str, default: bool | None) -> bool | None:
@@ -174,11 +177,13 @@ def read_options(options: Mapping[str, Any], backend: str) -> Options:
     if aligner not in ALIGNER_MODES:
         raise CloudEngineError(f"aligner must be one of {', '.join(ALIGNER_MODES)}, got {aligner!r}")
     rows = rows_backend(text("rows")) if backend == MOSS_DIAR_ALIGNER else None
+    separate = backend in SEPARATION_BACKENDS and bool(_flag(options, "separate", False))
     return Options(params=params, repair=repair, aligner=aligner, song=song,
                    overlap_cue=bool(_flag(options, "overlap_cue", True)),
                    accept_flawed=bool(_flag(options, "accept_flawed", False)),
                    fallback=fallback if backend in SCRIPT_CHECKED else None, rows=rows,
-                   paid=_flag(options, "paid", None), gpu_tier=text("gpu_tier"), device=text("device"))
+                   paid=_flag(options, "paid", None), gpu_tier=text("gpu_tier"), device=text("device"),
+                   separate=separate)
 
 
 def rows_backend(value: str | None) -> str:
@@ -334,7 +339,7 @@ def ears(source: Path, *, song: bool) -> Ears:
 def transcribe(backend: str, source: Path, *, cache_root: Path, language: str | None, duration: float,
                repair: str, aligner: AlignerUse | None, speech: SpeechSpans, voiceprints: Any,
                uploads: Uploads, gpu_tier: str | None = None, device: str | None = None, paid: bool | None = None,
-               merge_voices: bool = True, flaws: wrongscript.Flaws = wrongscript.STOP):
+               merge_voices: bool = True, flaws: wrongscript.Flaws = wrongscript.STOP, separate: bool = False):
     """(transcript, what the metadata records about the route). `gpu_tier` and `device` are the run's, for local
     MOSS; `speech` the source's PCM and Silero's verdicts, shared with the caller's line timing. `uploads` says
     whether a request went out. `merge_voices`: Gemini's windows' labels merged by voice (not where local MOSS gives
@@ -396,12 +401,12 @@ def transcribe(backend: str, source: Path, *, cache_root: Path, language: str | 
         from .engines import qwen3_local
 
         return qwen3_local.transcribe(source, language=language, duration=duration, gpu_tier=gpu_tier,
-                                      device=device, speech=speech, voiceprints=voiceprints)
+                                      device=device, speech=speech, voiceprints=voiceprints, separate=separate)
     if backend == WHISPER_HQ:
         from .engines import whisper_hq
 
         return whisper_hq.transcribe(source, language=language, duration=duration, gpu_tier=gpu_tier,
-                                     device=device, speech=speech, voiceprints=voiceprints)
+                                     device=device, speech=speech, voiceprints=voiceprints, separate=separate)
     raise ValueError(f"not a joint ASR backend: {backend!r}")
 
 
@@ -423,7 +428,8 @@ def _transcribed_lines(backend: str, src: Path, *, cache_root: Path, language: s
     transcript, route = transcribe(backend, src, cache_root=cache_root, language=language, duration=duration,
                                    repair=options.repair, aligner=aligner, gpu_tier=options.gpu_tier,
                                    device=options.device, speech=speech, voiceprints=heard.voiceprints,
-                                   uploads=uploads, paid=options.paid, merge_voices=not forced, flaws=flaws)
+                                   uploads=uploads, paid=options.paid, merge_voices=not forced, flaws=flaws,
+                                   separate=options.separate)
     units = [u.as_dict() for u in transcript.units()]
     record: dict[str, Any] = {"backend": backend, "model": transcript.model, **route}
     # absent: off; the MOSS backends have no repair

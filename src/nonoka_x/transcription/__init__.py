@@ -545,6 +545,21 @@ def requested_options(request: Mapping[str, Any]) -> Mapping[str, Any]:
     return _frozen(options)
 
 
+def requested_separation(request: Mapping[str, Any]) -> bool:
+    """The top-level task switch wins. High-precision local backends opt in, others keep their default."""
+    from .engines import SEPARATION_BACKENDS
+
+    if "separate" in request:
+        value = request["separate"]
+    elif requested_engine(request) in SEPARATION_BACKENDS:
+        value = requested_options(request).get("separate", False)
+    else:
+        return True
+    if not isinstance(value, bool):
+        raise ContractError("separate must be a boolean")
+    return value
+
+
 __all__ = [
     "CLOUD_ENGINE",
     "DEFAULT_ENGINE",
@@ -576,5 +591,6 @@ __all__ = [
     "registry",
     "requested_engine",
     "requested_options",
+    "requested_separation",
     "write_transcript",
 ]

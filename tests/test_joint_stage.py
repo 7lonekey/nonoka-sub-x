@@ -596,6 +596,34 @@ def test_song_rescue_reaches_the_backend_and_off_or_unavailable_is_recorded(clou
         run_joint(cloud_source, "mai2", tmp_path / "d", language="en", song_rescue="yes")
 
 
+@pytest.mark.parametrize("backend", ["whisper-large-v3", "qwen3-asr-local", "moss-local"])
+def test_joint_forwards_separation_only_to_local_hq(backend, monkeypatch, tmp_path):
+    from nonoka_x.transcription import audio
+    from nonoka_x.transcription.engines import moss_local, qwen3_local, whisper_hq
+    from tests.joint_support import launcher_only
+
+    seen = []
+
+    def transcribe(source, **kwargs):
+        seen.append(kwargs)
+        words = turns_from_units([Unit(0.0, 1.0, "hello", "A")])
+        return Transcript(backend, "mock", 1.0, "word" if backend == "whisper-large-v3" else "segment", words), {}
+
+    launcher_only(monkeypatch)
+    monkeypatch.setattr(audio, "probe_media_duration", lambda source: 1.0)
+    module = {"whisper-large-v3": whisper_hq, "qwen3-asr-local": qwen3_local, "moss-local": moss_local}[backend]
+    monkeypatch.setattr(module, "transcribe", transcribe)
+    for options in ({}, {"separate": True}, {"separate": False}):
+        run_joint(tmp_path / "audio.wav", backend, tmp_path, language="en", **options)
+        if backend == "moss-local":
+            assert "separate" not in seen[-1]
+        else:
+            assert seen[-1]["separate"] is options.get("separate", False)
+    if backend != "moss-local":
+        with pytest.raises(CloudEngineError, match="separate must be true or false"):
+            joint_stage.read_options({"separate": "off"}, backend)
+
+
 def test_the_repair_level_is_recorded_for_the_backends_it_does_something_on():
     assert [b for b in ("moss-local", "moss-pro", "qwen-asr", "gemini-transcribe", "mai2", "scribe")
             if joint_stage.repairs(b)] == ["qwen-asr", "gemini-transcribe", "mai2", "scribe"]

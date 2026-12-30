@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Service } from "../../bindings/github.com/Ricori/nonoka-x/desktop/internal/provider/index.js";
 import type { MediaEntry } from "../bridge/library.ts";
 import { defaultTaskRequest, rebindRequest, requestForTranscriptionEngine } from "../home/defaultRequest.ts";
-import { engineLabelsSpeakers, engineOptionFields, engineOptions, WHISPER_MODEL_HINT, whisperModelValue, type EngineOptionValues } from "../home/engineOptions.ts";
+import { engineLabelsSpeakers, engineOptionFields, engineOptions, separationForEngine, WHISPER_MODEL_HINT, whisperModelValue, type EngineOptionValues } from "../home/engineOptions.ts";
 import { cloudAcceptsDuration } from "../home/executionAvailability.ts";
 import { needsJudge, sideTrackProblem, sideTrackRequest, type SideTrackDraft } from "../home/sideTracks.ts";
 import { CLOUD_TRANSCRIPTION_ENGINE, DEFAULT_TRANSCRIPTION_ENGINE, GPU_TIERS } from "../providers/types.ts";
@@ -133,8 +133,8 @@ const clock = (seconds: number) => {
 };
 
 // 没有 N 卡的机器上 sidecar 只报一个 `cpu`，所以这里不必单独判断「有没有显卡」
-function initialRequest(entry: MediaEntry, capabilities: Capabilities | null): TaskRequest {
-  const request = defaultTaskRequest(entry);
+function initialRequest(entry: MediaEntry, capabilities: Capabilities | null, engine: string): TaskRequest {
+  const request = defaultTaskRequest(entry, engine);
   const device = capabilities?.devices[0]?.id;
   if (device) {
     request.device = device;
@@ -246,10 +246,7 @@ function Fold({ id, summary, children }: { id: string; summary: string; children
 // 是音频时长的十几到几十倍。不说清楚，用户只会以为卡死了。
 const CPU_DEVICE_HINT = "无显卡时的运行方式；整条流水线仍然完整，但耗时通常是音频时长的十几到几十倍";
 
-// 关掉分离不会报错，只会让识别质量整体塌掉——所以这里说清它是给什么输入用的。
 const CHINESE_SOURCE_NOTE = "中文素材只做纠错和润色，不翻译。这条路径不读写知识库，翻译风格也不生效，所以这里不再显示它们。";
-
-const SKIP_SEPARATION_HINT = "仅在输入本身就是纯人声（已分离的人声轨、录音棚干声）时关闭；该分离而没分离不会报错，只是识别质量整体下降";
 
 export function TranscriptionDialog(props: TranscriptionDialogProps) {
   const {
@@ -313,7 +310,8 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
       ? `视频时长 ${clock(entry.duration)}，超过云端 2 小时上限`
       : harnessIssue ? `云端识别结果要回到本机继续处理：${harnessIssue}` : "";
   const engineIssue = (engine: ExecutionMode) => engine === "local" ? localUnavailable : cloudUnavailable;
-  const [request, setRequest] = useState<TaskRequest>(() => initialRequest(entry, localCapabilities));
+  const [request, setRequest] = useState<TaskRequest>(() => initialRequest(entry, localCapabilities, transcriptionEngine));
+  const [separationByEngine, setSeparationByEngine] = useState<Partial<Record<string, boolean>>>({});
   const [knowledgeEntries, setKnowledgeEntries] = useState<KnowledgeEntry[]>([]);
   const [pickedSubjects, setPickedSubjects] = useState<PickedSubject[]>([]);
   const draftCounter = useRef(0);
@@ -386,6 +384,7 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
   const languageOffered = (language: string) => !engineInfo || engineInfo.features.languages.length === 0 || engineInfo.features.languages.includes(language);
   // 人声分离：云端 FineSub 与本机 FineSub 都做；其他引擎按声明。
   const separationOffered = engine === "cloud" || (engineInfo?.features.separate ?? localGpuEngine);
+  const separation = separationForEngine(transcriptionEngine);
   // 本地模型没下载时不让选：先到设置页「运行环境」下载 Whisper 模型层。只有本机的 Whisper 工程要这两个模型。
   // 没报 optional_models（服务未连接）时无从判断，按已安装处理，不在这里拦。
   const optionalModels = localCapabilities?.runtime?.managed?.optional_models ?? [];
@@ -596,7 +595,7 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
       ...(activeSideTracks.length ? { side_tracks: sideTrackRequest(activeSideTracks) } : {}),
     },
     ...(diarization !== "off" ? { diarization: { level: diarization } } : {}),
-  }, entry, translateOnly, { ...taskOptions, ...(boostRows ? { rows: boostRows } : {}) });
+  }, entry, translateOnly, { ...taskOptions, ...(boostRows ? { rows: boostRows } : {}) }, separationByEngine);
   const uploadingCloudAudio = busy && runsOn === "cloud";
 
   const enqueue = () => {
@@ -615,7 +614,7 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
   // 折叠时在按钮上露出当前取值，不展开也知道里面是什么
   const asrFoldSummary = [
     localGpuEngine && (request.device === "cpu" ? "CPU 运行" : "显卡加速"),
-    separationOffered && (request.separate ? "人声分离" : "不分离人声"),
+    separationOffered && (startRequest.separate ? "人声分离" : "不分离人声"),
     optionFields.length > 0 && (transcriptionEngine === DEFAULT_TRANSCRIPTION_ENGINE
       ? (whisperModel === "large-v3" ? "Whisper Large-v3" : "Whisper Turbo")
       : (Object.keys(taskOptions).length ? "已改动转写选项" : "字幕长度、补漏、对齐")),
@@ -679,8 +678,14 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
                   />
                 </label>
               ))}
-              {separationOffered && <label>人声分离<CustomSelect value={request.separate ? "on" : "off"} options={[{ value: "on", label: "开启" }, { value: "off", label: "关闭（输入已是纯人声）", hint: SKIP_SEPARATION_HINT }]} onChange={(value) => setRequest((current) => ({ ...current, separate: value === "on" }))} /></label>}
+              {separationOffered && <label>人声分离<CustomSelect
+                ariaLabel="人声分离"
+                value={startRequest.separate ? "on" : "off"}
+                options={separation.choices}
+                onChange={(value) => setSeparationByEngine((current) => ({ ...current, [transcriptionEngine]: value === "on" }))}
+              /></label>}
             </div>
+            {separationOffered && separation.hint && <p className="transcription-note">{separation.hint}</p>}
             {transcriptionEngine === DEFAULT_TRANSCRIPTION_ENGINE && (
               <p className="transcription-note">{WHISPER_MODEL_HINT} 这里的选择仅对本次任务生效。</p>
             )}

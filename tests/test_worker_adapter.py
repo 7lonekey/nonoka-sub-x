@@ -61,15 +61,19 @@ def prepare_knowledge_subjects(request: dict, task_id: str, *, knowledge_root: P
 
 
 def engines_without(root: Path, *removed: str) -> Path:
-    """An engines root with every package but `removed`, each one the real package (a directory junction)."""
-
-    import _winapi
+    """Link every real package except `removed` into a temporary engines root."""
 
     engines = root / "engines"
     engines.mkdir(parents=True, exist_ok=True)
     for package in ENGINES.iterdir():
         if package.is_dir() and package.name not in removed and not (engines / package.name).exists():
-            _winapi.CreateJunction(str(package), str(engines / package.name))
+            link = engines / package.name
+            if os.name == "nt":
+                import _winapi
+
+                _winapi.CreateJunction(str(package), str(link))
+            else:
+                link.symlink_to(package, target_is_directory=True)
     return engines
 
 

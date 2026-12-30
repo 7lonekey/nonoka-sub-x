@@ -27,6 +27,7 @@ from ..units import Transcript, Unit, segment_turns
 from . import QWEN3_LOCAL, JointAsrError
 from .cloud import JOINT_MODELS, MEDIA, CloudEngine, media_issues
 from .local_models import cluster_segment_speakers, resolve_local_model_dir
+from .vocal_sep import vocal_source
 
 if TYPE_CHECKING:
     import numpy as np
@@ -202,6 +203,7 @@ def transcribe(
     device: str | None,
     speech: SpeechSpans | None = None,
     voiceprints: Any | None = None,
+    separate: bool = False,
 ) -> tuple[Transcript, dict[str, Any]]:
     """Transcribe `source` locally with Qwen3-ASR 1.7B, returning `(Transcript, metadata)`."""
 
@@ -227,13 +229,15 @@ def transcribe(
     )
 
     report = current_reporter()
-    report.stage("asr", "正在读取音频并切分人声片段")
-    audio = _decode_audio(source)
-    if speech is None:
-        from .moss_pro import SpeechSpans
+    with vocal_source(source, separate=separate) as path:
+        report.stage("asr", "正在读取音频并切分人声片段")
+        audio = _decode_audio(path)
+        if speech is None:
+            from .moss_pro import SpeechSpans
 
-        speech = SpeechSpans(source)
-    spans = speech.with_sung(duration) if speech.available else []
+            speech = SpeechSpans(path)
+        # SpeechSpans reads lazily. Finish chunk detection while the vocal WAV still exists.
+        spans = speech.with_sung(duration) if speech.available else []
     chunks = plan_speech_chunks(spans, duration)
     if not chunks:
         return Transcript(ENGINE_ID, MODEL_REPO, duration, "segment", []), {"chunks": 0, "device": target_device}
@@ -305,14 +309,14 @@ SPEC = EngineSpec(
     features=EngineFeatures(
         speakers=True,
         word_timestamps=False,
-        separate=False,
+        separate=True,
         diarization_levels=DIARIZATION_LEVELS,
     ),
     keys=(),
     environment=EngineEnvironment(
         components=(ASR_RUNTIME, MEDIA),
         models=(),
-        optional_models=("speaker-embedding", *JOINT_MODELS),
+        optional_models=("speaker-embedding", "separator", *JOINT_MODELS),
         gpu="required",
     ),
     billing="",
