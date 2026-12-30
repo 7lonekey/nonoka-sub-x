@@ -1,0 +1,29 @@
+{
+  "id": "dev.nonoka.hq-asr-workbench",
+  "name": "高精度转写工作台",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "description": "在本机分阶段转写音视频，预览和另存引擎产物，批量导出 SRT 与 ASS 字幕",
+  "publisher": "Nonoka X",
+  "license": "MIT",
+  "permissions": [
+    "media.list",
+    "engine.run",
+    "engine.artifacts",
+    "document.read",
+    "document.write",
+    "subtitle.export",
+    "state.persist"
+  ],
+  "contributes": {
+    "tools": [
+      {
+        "id": "hq-asr-workbench",
+        "title": "高精度转写工作台",
+        "icon": "subtitles",
+        "page": "ui/index.html",
+        "order": 910
+      }
+    ]
+  }
+}

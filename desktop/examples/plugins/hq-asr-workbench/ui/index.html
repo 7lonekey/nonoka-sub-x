@@ -1,0 +1,968 @@
+<!doctype html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>高精度转写工作台</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --panel: #191c2b;
+      --raised: #24283e;
+      --line: #343a54;
+      --text: #e6e3f0;
+      --mut: #a7a3be;
+      --accent: #98a8ee;
+      --on-accent: #1b2140;
+      --ok: #68cbb3;
+      --warn: #e289a7;
+      --tint: color-mix(in srgb, var(--accent) 12%, var(--panel));
+      font: 13px/1.55 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", sans-serif;
+    }
+
+    :root.light {
+      color-scheme: light;
+      --panel: #fff;
+      --raised: #f0ecf8;
+      --line: #ded8ea;
+      --text: #383344;
+      --mut: #5f5a6e;
+      --accent: #6b4fd0;
+      --on-accent: #fff;
+      --ok: #18796b;
+      --warn: #b43966;
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html, body { background: transparent; }
+    body { margin: 0; padding: 10px 2px 24px; color: var(--text); }
+    h1, h2, p, pre, ul, fieldset { margin: 0; }
+    h1 { font-size: 20px; letter-spacing: .02em; }
+    h2 { font-size: 15px; }
+    p, small, .muted { font-size: 12px; color: var(--mut); }
+    p, pre, .notice { overflow-wrap: anywhere; }
+    .warn { color: var(--warn); }
+    .ok { color: var(--ok); }
+    .accent { color: var(--accent); }
+    .numbers { font-variant-numeric: tabular-nums; }
+    .truncate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .grow { flex: 1; min-width: 0; }
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .line { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .between { justify-content: space-between; }
+    main { max-width: 1280px; margin: auto; display: grid; gap: 14px; grid-template-columns: 1fr; }
+    header, section { min-width: 0; }
+    header { padding: 2px 0; }
+    .mark { padding: 7px; border-radius: 11px; color: var(--on-accent); background: var(--accent); }
+    section { padding: 17px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); }
+    .workspace { display: grid; gap: 14px; grid-template-columns: minmax(305px, .85fr) minmax(365px, 1.25fr); min-width: 0; }
+    .stack, .library { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+    .stack > section { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+    button, select, input { margin: 0; font: inherit; color: inherit; accent-color: var(--accent); }
+    button, select, input[type="search"] {
+      min-width: 0;
+      border: 1px solid transparent;
+      border-radius: 9px;
+      background: var(--raised);
+      padding: 7px 11px;
+    }
+    select, button, input[type="checkbox"] { cursor: pointer; }
+    input[type="checkbox"] { width: 15px; height: 15px; flex-shrink: 0; }
+    input::placeholder { color: var(--mut); }
+    button { font-weight: 600; }
+    button.primary { background: var(--accent); color: var(--on-accent); padding-inline: 18px; }
+    button.quiet { background: transparent; color: var(--accent); padding: 5px 7px; }
+    nav button.quiet { color: var(--mut); }
+    button:hover:enabled, select:hover:enabled { border-color: var(--accent); }
+    button.primary:hover:enabled { filter: brightness(1.08); }
+    button.quiet:hover:enabled { background: var(--tint); border-color: transparent; color: var(--accent); }
+    :disabled { opacity: .52; cursor: default; }
+    fieldset:disabled { opacity: 1; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-thumb { background: var(--line); border-radius: 8px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--mut); }
+
+    ul { padding: 0; list-style: none; }
+    .scroll { overflow: auto; padding: 3px; overscroll-behavior: contain; }
+    /* 媒体数量不参与两栏高度计算，大列表只在栏内滚动。 */
+    #media-list { flex: 1 1 0; min-height: 205px; contain: size; }
+    #media-list li { border: 1px solid transparent; border-radius: 11px; padding-left: 10px; margin-bottom: 3px; }
+    #media-list li:hover { background: var(--raised); }
+    #media-list li.current { background: var(--tint); border-color: var(--accent); }
+    .item { display: grid; text-align: left; gap: 3px; width: 100%; background: transparent; padding: 9px 7px 9px 1px; }
+    button.item:hover:enabled { border-color: transparent; }
+    .item small { font-weight: 400; }
+    .current .item { color: var(--accent); }
+    .empty { display: grid; place-items: center; min-height: 90px; color: var(--mut); font-size: 12px; }
+    .divider { border-top: 1px solid var(--line); padding-top: 12px; }
+    .export button { padding-inline: 6px; }
+    .meta { border-radius: 7px; font-size: 12px; padding: 3px 8px; background: var(--raised); }
+    fieldset { padding: 0; border: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-width: 0; }
+    fieldset label { display: grid; gap: 5px; font-size: 12px; color: var(--mut); }
+    fieldset label select { width: 100%; font-size: 13px; color: var(--text); }
+    fieldset .row { grid-column: 1 / -1; }
+    #selected { font-weight: 600; }
+    #stage { color: var(--accent); font-weight: 600; }
+    progress { width: 100%; height: 7px; accent-color: var(--accent); border: none; border-radius: 6px; overflow: hidden; }
+    progress::-webkit-progress-bar { background: var(--raised); }
+    progress::-webkit-progress-value { background: var(--accent); border-radius: 6px; }
+    pre {
+      font: 12px/1.7 Consolas, "Microsoft YaHei UI", monospace;
+      white-space: pre-wrap;
+      background: color-mix(in srgb, var(--raised) 60%, transparent);
+      border-radius: 10px;
+      padding: 12px;
+      overflow: auto;
+      word-break: break-word;
+    }
+    #log { height: 108px; color: var(--mut); }
+    .notice { font-size: 12px; white-space: pre-wrap; }
+    .notice:empty { display: none; }
+    .output { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+    .artifacts { display: grid; grid-template-columns: minmax(275px, .8fr) minmax(0, 1.5fr); gap: 12px; }
+    #files { max-height: 300px; }
+    #files li { padding: 6px; border-radius: 9px; }
+    #files li.active { background: var(--tint); }
+    #files button { padding: 5px 8px; font-size: 12px; }
+    #preview { height: 255px; }
+    #confirm-panel { background: var(--tint); padding: 12px; border-radius: 10px; }
+    @media (max-width: 740px) {
+      .workspace, .artifacts { grid-template-columns: minmax(0, 1fr); }
+      #media-list { flex: 0 1 auto; min-height: 90px; max-height: 240px; contain: none; }
+      section { padding: 14px; }
+    }
+    @media (max-width: 380px) {
+      fieldset { grid-template-columns: minmax(0, 1fr); }
+      .export { flex-wrap: wrap; }
+    }
+  </style>
+</head>
+
+<body>
+  <main>
+    <header class="row between">
+      <div class="line">
+        <svg class="mark" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M2 10v4m4-8v12m4-15v18m4-14v10m4-12v14m4-9v4"/>
+        </svg>
+        <h1>高精度转写工作台</h1>
+      </div>
+      <nav class="row" aria-label="宿主页面">
+        <button class="quiet" id="runtime">运行环境</button>
+        <button class="quiet" id="manager">插件管理</button>
+        <button class="quiet" id="library">媒体库</button>
+      </nav>
+    </header>
+    <p id="host-error" class="notice warn" role="alert"></p>
+    <div class="workspace">
+      <section class="library">
+        <div class="line">
+          <h2>媒体库</h2>
+          <small id="count" class="grow numbers"></small>
+          <button class="quiet" id="refresh">刷新</button>
+        </div>
+        <div class="line">
+          <input type="search" class="grow" id="search" placeholder="搜索标题" aria-label="搜索媒体标题">
+          <select id="filter" aria-label="筛选媒体">
+            <option value="all">全部媒体</option>
+            <option value="available">可转写</option>
+            <option value="with">有字幕</option>
+            <option value="without">无字幕</option>
+          </select>
+        </div>
+        <div class="line between">
+          <label class="line muted"><input type="checkbox" id="check-all" disabled>全选当前列表中的字幕</label>
+          <button id="clear" class="quiet" disabled>清空勾选</button>
+        </div>
+        <p id="list-error" class="notice warn" role="alert"></p>
+        <ul id="media-list" class="scroll" aria-label="点击选择媒体，勾选批量导出"></ul>
+        <div class="divider">
+          <h2>导出字幕文档</h2>
+          <p>点击标题选择单项，勾选多项可批量导出。内容来自编辑器已保存的文档。</p>
+        </div>
+        <div class="line export">
+          <select id="format" aria-label="字幕格式">
+            <option value="srt">SRT</option>
+            <option value="ass">ASS</option>
+          </select>
+          <button id="single" class="grow" disabled>导出当前</button>
+          <button id="batch" class="grow" disabled>批量导出 (0)</button>
+        </div>
+        <p id="export-status" class="notice" role="status"></p>
+      </section>
+
+      <div class="stack">
+        <section>
+          <div class="line between">
+            <h2>分阶段转写</h2>
+            <small>本机 FineSub</small>
+          </div>
+          <div class="line">
+            <span class="muted">当前媒体</span>
+            <span class="grow truncate" id="selected">正在读取媒体库…</span>
+          </div>
+          <fieldset id="options" aria-label="转写设置" disabled>
+            <label>目标阶段
+              <select id="target">
+                <option value="vocal">人声分离</option>
+                <option value="aligned">词级对齐</option>
+                <option value="stable">稳定化</option>
+                <option value="raw-srt" selected>原始字幕</option>
+                <option value="translated-srt">纠错与翻译</option>
+                <option value="final-srt">成品字幕</option>
+              </select>
+            </label>
+            <label>源语言
+              <select id="language">
+                <option value="ja">日语</option>
+                <option value="zh">中文</option>
+                <option value="en">英语</option>
+                <option value="ko">韩语</option>
+              </select>
+            </label>
+            <label>纠错参考
+              <select id="reference">
+                <option value="text">仅识别文本</option>
+                <option value="video">视频画面</option>
+              </select>
+            </label>
+            <label>纠错难度
+              <select id="difficulty">
+                <option value="quality">质量优先</option>
+                <option value="intermediate">均衡</option>
+                <option value="efficiency">效率优先</option>
+              </select>
+            </label>
+            <div class="row between">
+              <label class="line"><input id="separation" type="checkbox" checked>开启人声分离</label>
+              <small id="prefs-status" role="status"></small>
+            </div>
+          </fieldset>
+          <div class="line">
+            <p class="grow" id="hint" aria-live="polite"></p>
+            <button id="run" class="primary" disabled>开始转写</button>
+          </div>
+          <p id="start-error" class="notice warn" role="alert"></p>
+        </section>
+
+        <section>
+          <div class="row between">
+            <div class="line">
+              <h2>任务进度</h2>
+              <span id="state" class="meta" role="status">待开始</span>
+            </div>
+            <div class="line">
+              <small id="elapsed" class="numbers">耗时 00:00</small>
+              <button id="retry" hidden>重新连接</button>
+              <button id="cancel" class="warn" disabled>取消任务</button>
+            </div>
+          </div>
+          <div id="task-title" class="truncate muted" hidden></div>
+          <div class="line">
+            <span id="stage">就绪</span>
+            <progress class="grow" id="progress" aria-label="当前阶段进度" max="1" value="0"></progress>
+            <span id="percent" class="numbers muted"></span>
+          </div>
+          <p id="activity" class="notice"></p>
+          <p id="poll-error" class="notice warn" role="alert"></p>
+          <pre id="log" tabindex="0" aria-label="任务日志">开始后将在这里显示引擎日志。</pre>
+        </section>
+      </div>
+    </div>
+
+    <section class="output">
+      <div class="line">
+        <h2>任务产物</h2>
+        <span id="origin" class="grow truncate muted"></span>
+        <button id="reload" class="quiet" hidden>重新获取</button>
+      </div>
+      <p id="result-hint">转写结束后可在这里预览文本、另存文件。阶段任务不会自动改写字幕文档。</p>
+      <div class="artifacts" id="artifacts" hidden>
+        <ul id="files" class="scroll" aria-label="产物列表"></ul>
+        <div class="stack">
+          <div class="row between">
+            <strong id="preview-name">文本预览</strong>
+            <button id="append" hidden>追加为新轨…</button>
+          </div>
+          <pre id="preview" tabindex="0" aria-label="文本产物预览">选择左侧的文本产物进行预览。</pre>
+        </div>
+      </div>
+      <div id="confirm-panel" class="row" hidden>
+        <p class="grow" id="confirm-text"></p>
+        <button id="discard">放弃</button>
+        <button id="confirm" class="primary">确认追加</button>
+      </div>
+      <p id="file-status" class="notice" role="status"></p>
+    </section>
+  </main>
+  <script>
+    "use strict";
+    const el = (id) => document.getElementById(id);
+
+    function say(id, text, warn = false) {
+      el(id).textContent = text;
+      el(id).classList.toggle("warn", warn);
+    }
+
+    function node(tag, className, text = "") {
+      const item = document.createElement(tag);
+      item.className = className;
+      item.textContent = text;
+      return item;
+    }
+
+    function duration(seconds) {
+      const s = Math.max(0, Math.floor(seconds));
+      const parts = [Math.floor(s / 60) % 60, s % 60];
+      if (s >= 3600) parts.unshift(Math.floor(s / 3600));
+      return parts.map((n) => String(n).padStart(2, "0")).join(":");
+    }
+
+    // 页面切回时会新建 iframe，避免上一页迟到的回复与这一页的请求重号。
+    const pending = new Map();
+    const prefix = Date.now().toString(36);
+    let counter = 0;
+
+    function rpc(method, params = {}, timeout = 30000) {
+      const id = `${prefix}-${++counter}`;
+      return new Promise((resolve, reject) => {
+        // 保存对话框交给用户决定等待多久，写操作超时后也不自动重发。
+        const timer = timeout && setTimeout(() => {
+          pending.delete(id);
+          reject(new Error(method + " 等待宿主响应超时"));
+        }, timeout);
+        pending.set(id, { resolve, reject, timer });
+        try {
+          window.nonoka.post(method, params, id);
+        } catch (error) {
+          clearTimeout(timer);
+          pending.delete(id);
+          reject(error);
+        }
+      });
+    }
+
+    window.addEventListener("message", (event) => {
+      const message = event.data;
+      if (event.source !== window.parent || message?.source !== "nonoka-host" || message.apiVersion !== 1) return;
+      if (message.method === "host.info") {
+        const light = message.result?.theme === "light";
+        document.documentElement.classList.toggle("light", light);
+        document.documentElement.style.colorScheme = light ? "light" : "dark";
+        return;
+      }
+      if (message.method !== "rpc.result") return;
+      const entry = pending.get(message.id);
+      if (!entry) return;
+      clearTimeout(entry.timer);
+      pending.delete(message.id);
+      if (message.error) entry.reject(new Error(message.error));
+      else entry.resolve(message.result);
+    });
+
+    el("runtime").onclick = () => window.nonoka.post("ui.openRuntime", {});
+    el("manager").onclick = () => window.nonoka.post("ui.openPluginManager", {});
+    el("library").onclick = () => window.nonoka.post("ui.openLibrary", {});
+
+    let media = [];
+    let visible = [];
+    let selectedId = "";
+    const checked = new Set();
+    let ready = false;
+    let refreshing = false;
+    let running = false;
+    let busy = false;
+    let task = null;
+    let draft = null;
+    let rawSrt = "";
+
+    const current = () => visible.find((item) => item.id === selectedId);
+    const source = () => media.find((item) => item.id === task?.mediaId);
+    const title = (item) => item?.title || "未命名媒体";
+    const hasVideo = (item) => item?.width > 0 && item.height > 0;
+    const selectedDocs = () => visible.filter((item) => item.documentAvailable && checked.has(item.id));
+    const corrects = () => ["translated-srt", "final-srt"].includes(el("target").value);
+
+    // 特定阶段或纯音频可以暂时限制选项，不能把用户原先为视频选的设置覆盖掉。
+    let skipSeparation = false;
+    let reference = "text";
+    let savingPrefs = Promise.resolve();
+
+    function updateOptions(item) {
+      const vocal = el("target").value === "vocal";
+      el("separation").disabled = vocal;
+      el("separation").checked = vocal || !skipSeparation;
+      el("reference").disabled = !corrects() || !hasVideo(item);
+      el("reference").value = hasVideo(item) ? reference : "text";
+      el("difficulty").disabled = !corrects();
+      let hint = "纠错设置仅用于「纠错与翻译」和「成品字幕」。";
+      if (vocal) hint = "此阶段只分离人声。";
+      if (corrects()) {
+        hint = el("reference").value === "video"
+          ? "宿主将向纠错模型发送画面。请先确认本机视觉服务、视频开关与模型路由。"
+          : "纠错使用宿主配置的模型。仅限本机处理时，请先核对模型路由。";
+        if (item && !hasVideo(item)) hint = "无画面尺寸，仅使用文本纠错。请先核对宿主模型路由。";
+      }
+      if (item && !item.available) hint = "本地媒体不可用，请在媒体库中检查源文件。";
+      say("hint", hint, Boolean(item && !item.available));
+    }
+
+    function updateControls() {
+      const item = current();
+      const locked = !ready || busy || Boolean(draft);
+      el("selected").textContent = item ? title(item) : "请选择媒体";
+      el("selected").title = el("selected").textContent;
+      el("options").disabled = locked || running;
+      updateOptions(item);
+      el("run").disabled = locked || running || refreshing || !item?.available;
+      el("refresh").disabled = locked || refreshing;
+      el("single").disabled = locked || refreshing || !item?.documentAvailable;
+      el("format").disabled = locked;
+      const total = visible.filter((entry) => entry.documentAvailable).length;
+      const count = selectedDocs().length;
+      el("check-all").checked = total > 0 && count === total;
+      el("check-all").indeterminate = count > 0 && count < total;
+      el("check-all").disabled = !total || busy;
+      el("clear").disabled = !checked.size || busy;
+      el("batch").disabled = locked || refreshing || !count;
+      el("batch").textContent = `批量导出 (${count})`;
+      el("retry").disabled = locked;
+      el("reload").disabled = locked;
+      el("append").hidden = !rawSrt || !source()?.documentAvailable || Boolean(draft);
+      el("append").disabled = busy;
+      el("confirm-panel").hidden = !draft;
+      el("confirm").disabled = el("discard").disabled = busy;
+      for (const button of el("files").querySelectorAll("button")) button.disabled = locked;
+    }
+
+    function renderMedia() {
+      const query = el("search").value.trim().toLowerCase();
+      const filter = el("filter").value;
+      visible = media.filter((item) => title(item).toLowerCase().includes(query)
+        && (filter !== "available" || item.available)
+        && (filter !== "with" || item.documentAvailable)
+        && (filter !== "without" || !item.documentAvailable));
+      if (!current()) selectedId = (visible.find((item) => item.available) || visible[0])?.id || "";
+      say("count", `${visible.length} / ${media.length}`);
+      const rows = visible.map((item) => {
+        const row = node("li", "line");
+        const check = node("input", "");
+        check.type = "checkbox";
+        check.checked = checked.has(item.id);
+        check.disabled = !item.documentAvailable;
+        check.setAttribute("aria-label", "批量导出 " + title(item));
+        check.onchange = () => {
+          if (check.checked) checked.add(item.id);
+          else checked.delete(item.id);
+          updateControls();
+        };
+        const select = node("button", "item grow");
+        select.title = title(item);
+        const size = hasVideo(item) ? `${item.width} × ${item.height}` : "无画面尺寸";
+        const length = item.duration > 0 ? duration(item.duration) : "时长未知";
+        const detail = node("small", "line between numbers");
+        detail.append(node("span", "truncate", length + " · " + size),
+          node("span", item.documentAvailable ? "ok" : "", item.documentAvailable ? "有字幕" : "无字幕"));
+        select.append(node("span", "truncate", title(item)), detail);
+        if (!item.available) select.append(node("small", "warn", "本地媒体不可用"));
+        select.onclick = () => {
+          selectedId = item.id;
+          highlightSelection();
+          updateControls();
+        };
+        row.append(check, select);
+        return row;
+      });
+      if (!rows.length) rows.push(node("li", "empty", media.length ? "没有匹配的媒体" : "请先在媒体库中导入音视频"));
+      el("media-list").replaceChildren(...rows);
+      highlightSelection();
+      updateControls();
+    }
+
+    function highlightSelection() {
+      el("media-list").querySelectorAll("button").forEach((button, index) => {
+        const active = visible[index].id === selectedId;
+        button.setAttribute("aria-pressed", String(active));
+        button.parentElement.classList.toggle("current", active);
+      });
+    }
+
+    async function refreshMedia() {
+      refreshing = true;
+      updateControls();
+      say("list-error", "");
+      say("count", "读取中…");
+      try {
+        media = await rpc("media.list") || [];
+        const docs = new Set(media.filter((item) => item.documentAvailable).map((item) => item.id));
+        for (const id of checked) if (!docs.has(id)) checked.delete(id);
+      } catch (error) {
+        say("list-error", "媒体库读取失败，请刷新重试。" + error.message, true);
+      } finally {
+        refreshing = false;
+        renderMedia();
+      }
+    }
+
+    el("search").oninput = el("filter").onchange = renderMedia;
+    el("refresh").onclick = refreshMedia;
+    el("clear").onclick = () => { checked.clear(); renderMedia(); };
+    el("check-all").onchange = () => {
+      for (const item of visible) {
+        if (!item.documentAvailable) continue;
+        if (el("check-all").checked) checked.add(item.id);
+        else checked.delete(item.id);
+      }
+      renderMedia();
+    };
+
+    async function restorePrefs() {
+      try {
+        const prefs = JSON.parse(await rpc("state.get", { key: "preferences" }) || "{}");
+        for (const key of ["target", "language", "difficulty", "format"]) {
+          if (Array.from(el(key).options).some((option) => option.value === prefs[key])) el(key).value = prefs[key];
+        }
+        skipSeparation = prefs.skipSeparation === true;
+        reference = prefs.reference === "video" ? "video" : "text";
+      } catch {
+        say("prefs-status", "偏好读取失败，使用默认值", true);
+      }
+    }
+
+    el("options").onchange = el("format").onchange = (event) => {
+      if (event.target.id === "separation") skipSeparation = !event.target.checked;
+      if (event.target.id === "reference") reference = event.target.value;
+      updateControls();
+      const value = JSON.stringify({
+        target: el("target").value, language: el("language").value, skipSeparation,
+        reference, difficulty: el("difficulty").value, format: el("format").value,
+      });
+      const write = savingPrefs.then(() => rpc("state.set", { key: "preferences", value }));
+      savingPrefs = write.then(() => say("prefs-status", "偏好已保存"))
+        .catch(() => say("prefs-status", "偏好保存失败", true));
+    };
+
+    // 单项和批量都用宿主编辑器的字幕拼装管线。勾选跨筛选保留，只导出当前可见的勾选项。
+    function fileStem(item) {
+      const clean = title(item).replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").trim().replace(/[. ]+$/, "");
+      return Array.from(clean).slice(0, 150).join("") || "subtitle";
+    }
+
+    async function subtitle(item, format) {
+      const mediaId = item.id;
+      const built = format === "srt"
+        ? await rpc("subtitle.srt", { mediaId, lang: "both" })
+        : await rpc("subtitle.ass", { mediaId });
+      if (!built.text?.trim()) throw new Error("字幕为空");
+      return { fileName: fileStem(item) + "." + format, content: built.text };
+    }
+
+    async function exportSubtitles(batch) {
+      const items = batch ? selectedDocs() : [current()];
+      if (busy || !items[0]?.documentAvailable) return;
+      const format = el("format").value;
+      busy = true;
+      updateControls();
+      say("export-status", "正在准备导出…");
+      try {
+        if (!batch) {
+          const payload = await subtitle(items[0], format);
+          const path = await rpc("subtitle.save", payload, 0);
+          say("export-status", path ? `已导出《${title(items[0])}》的 ${format.toUpperCase()} 字幕。` : "已取消导出。");
+          return;
+        }
+        const folder = await rpc("subtitle.chooseFolder", {}, 0);
+        if (!folder?.path) return say("export-status", "已取消选择文件夹。");
+        const failures = [];
+        for (const [index, item] of items.entries()) {
+          say("export-status", `正在导出 ${index + 1}/${items.length} · ${title(item)}`);
+          try {
+            const saved = await rpc("subtitle.saveToFolder", await subtitle(item, format));
+            if (!saved?.path) throw new Error("未写入文件");
+          } catch (error) {
+            failures.push(title(item) + " · " + error.message);
+          }
+        }
+        const summary = `已导出 ${items.length - failures.length} 份 ${format.toUpperCase()}，失败 ${failures.length} 份。`;
+        say("export-status", [summary, ...failures.slice(0, 4)].join("\n"), failures.length > 0);
+      } catch (error) {
+        say("export-status", "导出失败 · " + error.message, true);
+      } finally {
+        busy = false;
+        updateControls();
+      }
+    }
+
+    el("single").onclick = () => exportSubtitles(false);
+    el("batch").onclick = () => exportSubtitles(true);
+
+    const states = {
+      queued: "排队中", running: "运行中", completed: "已完成",
+      failed: "失败", cancelled: "已取消", interrupted: "已中断",
+    };
+    const stages = {
+      ...Object.fromEntries(Array.from(el("target").options, (option) => [option.value, option.textContent])),
+      starting: "准备环境", pipeline: "准备处理", "gpu-queued": "等待显卡",
+      "postprocess-queued": "等待字幕处理", "llm-queued": "等待纠错", diarize: "说话人分离",
+    };
+    const terminal = (state) => ["completed", "failed", "cancelled", "interrupted"].includes(state);
+
+    function showSnapshot(run, snapshot) {
+      const { state, stage, progress, error } = snapshot;
+      const ended = terminal(state);
+      const start = Date.parse(snapshot.started_at || snapshot.created_at) || run.started;
+      const end = ended ? Date.parse(snapshot.updated_at) || Date.now() : Date.now();
+      say("elapsed", "耗时 " + duration((end - start) / 1000));
+      say("state", run.cancelling && !ended ? "正在取消" : states[state] || state, ["failed", "interrupted"].includes(state));
+      el("state").classList.toggle("ok", state === "completed");
+      say("stage", stages[stage] || states[stage] || stage || "准备中");
+      const bar = el("progress");
+      const total = progress?.total;
+      const completed = progress?.completed ?? 0;
+      if (state === "completed") {
+        bar.value = 1;
+        say("percent", "100%");
+      } else if (total > 0) {
+        bar.value = Math.min(1, Math.max(0, completed / total));
+        say("percent", `${Math.round(bar.value * 100)}% · ${completed}/${total}${progress.unit || ""}`);
+      } else {
+        if (ended) bar.value = 0;
+        else bar.removeAttribute("value");
+        say("percent", "");
+      }
+      say("activity", error?.message || error?.code || snapshot.notice || progress?.message || "", Boolean(error));
+    }
+
+    function addEvents(run, page) {
+      const log = el("log");
+      const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 20;
+      const before = run.cursor;
+      for (const event of page.events || []) {
+        if (event.cursor <= run.cursor) continue;
+        const data = event.payload || {};
+        const message = data.message || data.detail || data.text || stages[data.stage] || data.stage || states[event.type] || event.type;
+        const time = event.timestamp ? new Date(event.timestamp).toLocaleTimeString("zh-CN", { hour12: false }) : "";
+        run.lines.push(`${time}  ${event.type === "warning" ? "提醒 · " : ""}${message}`.slice(0, 800));
+        run.cursor = event.cursor ?? run.cursor;
+      }
+      run.cursor = Math.max(run.cursor, page.next_cursor ?? 0);
+      if (run.cursor !== before || page.events?.length) {
+        run.lines = run.lines.slice(-150);
+        log.textContent = run.lines.join("\n");
+        if (atEnd) log.scrollTop = log.scrollHeight;
+      }
+    }
+
+    // 状态和日志分别处理。即使日志暂时不可读，也要让终态落到页面并开放产物。
+    async function follow(run) {
+      const { taskId } = run;
+      const [status, page] = await Promise.allSettled([
+        rpc("engine.status", { taskId }, 12000),
+        rpc("engine.events", { taskId, after: run.cursor }, 12000),
+      ]);
+      if (task !== run) return;
+      if (page.status === "fulfilled") addEvents(run, page.value);
+      if (status.status === "rejected") {
+        run.errors++;
+        const paused = run.errors >= 3;
+        say("poll-error", (paused ? "进度同步已暂停，请重新连接。" : "进度同步失败，正在重试。") + status.reason.message, true);
+        if (paused) {
+          running = false;
+          el("cancel").disabled = true;
+          el("retry").hidden = false;
+          say("state", "连接中断", true);
+          updateControls();
+          return;
+        }
+      } else {
+        run.errors = 0;
+        const snapshot = status.value;
+        showSnapshot(run, snapshot);
+        say("poll-error", page.status === "rejected" ? "日志读取失败 · " + page.reason.message : "", true);
+        if (terminal(snapshot.state)) {
+          el("cancel").disabled = true;
+          // 重新进入页面时可能积累了多页事件，补齐最后的日志。
+          try {
+            while (page.status === "fulfilled" && run.cursor < snapshot.last_cursor) {
+              const after = run.cursor;
+              addEvents(run, await rpc("engine.events", { taskId, after }, 12000));
+              if (run.cursor <= after) break;
+            }
+          } catch (error) {
+            say("poll-error", "日志不完整 · " + error.message, true);
+          }
+          running = false;
+          updateControls();
+          await loadFiles(run);
+          return;
+        }
+        el("cancel").disabled = run.cancelling;
+      }
+      // 上一轮完成后再排下一轮，防止慢请求乱序更新游标。
+      setTimeout(() => follow(run), run.errors ? 2000 : 900);
+    }
+
+    function attach(record, started) {
+      const run = { ...record, started: Date.now(), cursor: 0, lines: [], errors: 0, cancelling: false };
+      task = run;
+      running = true;
+      const label = `${source() ? title(source()) : "原媒体暂不可用"} · ${stages[run.target]}`;
+      el("task-title").hidden = false;
+      el("task-title").title = label;
+      say("task-title", label);
+      say("origin", label);
+      say("log", "");
+      say("poll-error", "");
+      say("file-status", "");
+      say("result-hint", "任务结束后显示可用的产物。");
+      el("artifacts").hidden = el("reload").hidden = el("retry").hidden = true;
+      el("files").replaceChildren();
+      rawSrt = "";
+      showSnapshot(run, started || { state: "queued", stage: "starting" });
+      el("cancel").disabled = !started || terminal(started.state);
+      updateControls();
+      follow(run);
+    }
+
+    el("run").onclick = async () => {
+      const item = current();
+      if (!item?.available || running || busy || draft) return;
+      const request = {
+        mediaId: item.id,
+        target: el("target").value,
+        language: el("language").value,
+        skipSeparation: !el("separation").checked,
+        correction: {
+          media: corrects() && hasVideo(item) ? el("reference").value : "text",
+          difficulty: el("difficulty").value,
+        },
+      };
+      busy = true;
+      updateControls();
+      say("start-error", "");
+      el("run").textContent = "启动中…";
+      try {
+        const started = await rpc("engine.startTask", request, 120000);
+        if (!started?.task_id) throw new Error("宿主未返回任务编号。");
+        const record = { taskId: started.task_id, mediaId: item.id, target: request.target };
+        attach(record, started);
+        // 仅保留恢复最近任务需要的标识，媒体标题、路径、日志及产物内容均不落入插件状态。
+        rpc("state.set", { key: "last-task", value: JSON.stringify(record) })
+          .catch(() => say("host-error", "未能保存任务编号，离开页面后可能无法恢复进度。", true));
+      } catch (error) {
+        say("start-error", "启动失败 · " + error.message, true);
+      } finally {
+        busy = false;
+        el("run").textContent = "开始转写";
+        updateControls();
+      }
+    };
+
+    el("retry").onclick = () => {
+      if (!task || running || busy) return;
+      task.errors = 0;
+      task.cancelling = false;
+      running = true;
+      el("retry").hidden = true;
+      say("state", "连接中");
+      updateControls();
+      follow(task);
+    };
+
+    el("cancel").onclick = async () => {
+      const run = task;
+      if (!run || !running || run.cancelling) return;
+      say("start-error", "");
+      el("cancel").disabled = run.cancelling = true;
+      say("state", "正在取消");
+      try {
+        await rpc("engine.cancel", { taskId: run.taskId });
+        // 取消请求送达后继续轮询，以宿主的最终状态为准。
+      } catch (error) {
+        if (task !== run || !running) return;
+        el("cancel").disabled = run.cancelling = false;
+        say("start-error", "取消失败 · " + error.message, true);
+      }
+    };
+
+    function sizeLabel(bytes) {
+      if (bytes < 1024) return bytes + " B";
+      if (bytes < 1048576) return Math.ceil(bytes / 1024) + " KB";
+      return (bytes / 1048576).toFixed(1) + " MB";
+    }
+
+    async function fileAction(action) {
+      if (busy || draft) return;
+      busy = true;
+      updateControls();
+      say("file-status", "");
+      try {
+        await action();
+      } catch (error) {
+        say("file-status", error.message, true);
+      } finally {
+        busy = false;
+        updateControls();
+      }
+    }
+
+    function fileRow(run, item) {
+      const row = node("li", "line");
+      const label = node("div", "grow");
+      const name = item.name;
+      const params = { taskId: run.taskId, name };
+      const tooLarge = item.bytes > 8 * 1024 * 1024;
+      const mode = !item.readable ? " · 二进制" : tooLarge ? " · 超出预览上限" : "";
+      label.append(node("div", "truncate", name), node("small", "", sizeLabel(item.bytes) + mode));
+      label.title = name;
+      row.append(label);
+      if (item.readable && !tooLarge) {
+        const preview = node("button", "quiet", "预览");
+        preview.onclick = () => fileAction(async () => {
+          rawSrt = "";
+          say("preview-name", name);
+          say("preview", "读取中…");
+          for (const li of el("files").children) li.classList.toggle("active", li === row);
+          try {
+            const content = await rpc("engine.readArtifact", params);
+            const limit = 16000;
+            const note = content.length > limit ? "\n\n… 仅预览前 16000 字符，另存可获取全文。" : "";
+            say("preview", content ? content.slice(0, limit) + note : "空文件");
+            el("preview").scrollTop = 0;
+            if (name === "raw_srt" && content) {
+              rawSrt = content;
+              if (!source()?.documentAvailable) say("file-status", "原媒体暂无字幕文档，可另存原始 SRT 后在宿主中导入。");
+            }
+          } catch (error) {
+            say("preview", "预览失败，可以尝试另存文件。");
+            throw error;
+          }
+        });
+        row.append(preview);
+      }
+      const save = node("button", "", "另存");
+      save.onclick = () => fileAction(async () => {
+        const saved = await rpc("engine.saveArtifact", { ...params, fileName: name }, 0);
+        say("file-status", saved?.path ? "已保存 " + name : "已取消保存。");
+      });
+      row.append(save);
+      return row;
+    }
+
+    async function loadFiles(run) {
+      el("reload").hidden = true;
+      el("artifacts").hidden = true;
+      rawSrt = "";
+      say("file-status", "");
+      say("result-hint", "正在获取产物…");
+      try {
+        const items = await rpc("engine.artifacts", { taskId: run.taskId });
+        if (task !== run) return;
+        el("files").replaceChildren(...items.map((item) => fileRow(run, item)));
+        el("artifacts").hidden = !items.length;
+        say("result-hint", items.length ? "可预览 8 MB 以内的文本。另存会保留完整内容。" : "本次任务没有产物。");
+        say("preview-name", "文本预览");
+        say("preview", "选择文本产物进行预览。");
+      } catch (error) {
+        if (task === run) say("result-hint", "暂时无法获取产物 · " + error.message, true);
+      } finally {
+        if (task === run) {
+          el("reload").hidden = false;
+          updateControls();
+        }
+      }
+    }
+    el("reload").onclick = () => loadFiles(task);
+
+    // 只接受引擎原始 SRT 的完整时间块。任何一块不合法都停止，避免静默漏句。
+    function parseRawSrt(text) {
+      function seconds(stamp) {
+        const [h, m, s, ms] = stamp.split(/[:,.]/).map(Number);
+        return h * 3600 + m * 60 + s + ms / 1000;
+      }
+      const blocks = text.replace(/\r\n?/g, "\n").trim().split(/\n[ \t]*\n+/);
+      return blocks.map((block, index) => {
+        const [number, span, ...lines] = block.split("\n");
+        const range = /^(\d{2,}:[0-5]\d:[0-5]\d[,.]\d{3})\s+-->\s+(\d{2,}:[0-5]\d:[0-5]\d[,.]\d{3})$/.exec(span?.trim());
+        const ja = lines.join("\n").trim();
+        if (range && /^\d+$/.test(number.trim()) && ja && !ja.includes("-->")) {
+          const t0 = seconds(range[1]), t1 = seconds(range[2]);
+          if (Number.isFinite(t1) && t1 >= t0) return { t0, t1, ja, zh: "" };
+        }
+        throw new Error(`第 ${index + 1} 个 SRT 字幕块格式异常，未写入。`);
+      });
+    }
+
+    // 确认面板绑定任务原媒体及读取时的 rev，不跟随列表选择，也不用沙箱禁止的 confirm()。
+    el("append").onclick = () => fileAction(async () => {
+      const mediaId = task.mediaId;
+      const segs = parseRawSrt(rawSrt);
+      const doc = await rpc("document.read", { mediaId });
+      if (!Number.isInteger(doc.rev) || !Array.isArray(doc.subtitles) || (doc.video_id && doc.video_id !== mediaId)) {
+        throw new Error("字幕文档不完整或媒体不一致，未写入。");
+      }
+      const tracks = doc.tracks || [];
+      const id = "tasr" + task.taskId;
+      if (tracks.some((track) => track.id === id)) throw new Error("该任务的原始字幕已追加过。");
+      const names = new Set([doc.track_meta?.name, ...tracks.map((track) => track.name)]);
+      let name = "高精度转写";
+      for (let i = 2; names.has(name); i++) name = "高精度转写 " + i;
+      const track = {
+        id, name, segs, hja: 44, hzh: 44,
+        ja: { hidden: false, style: "origin" }, zh: { hidden: true, style: "cn" },
+      };
+      const { rev, title: docTitle, subtitles, track_meta, effects, styles } = doc;
+      draft = { mediaId, document: { rev, title: docTitle, subtitles, tracks: [...tracks, track], track_meta, effects, styles } };
+      say("confirm-text", `将全部 ${segs.length} 句原文追加到《${title(source())}》的「${name}」新轨（rev ${rev}）。保留现有轨道，新轨也会参与导出。`);
+    });
+
+    el("discard").onclick = () => { draft = null; updateControls(); };
+    el("confirm").onclick = () => {
+      if (busy || !draft) return;
+      const payload = draft;
+      draft = null;
+      fileAction(async () => {
+        try {
+          const saved = await rpc("document.save", payload);
+          rawSrt = "";
+          say("file-status", `已追加新轨，字幕文档更新至 rev ${saved.rev}。`);
+        } catch (error) {
+          if (/revision[_ ]conflict/i.test(error.message)) {
+            throw new Error("字幕已在其他窗口更新。请重新点击「追加为新轨」读取最新文档，再确认。");
+          }
+          throw error;
+        }
+      });
+    };
+
+    async function restoreTask() {
+      try {
+        const record = JSON.parse(await rpc("state.get", { key: "last-task" }) || "null");
+        if (typeof record?.taskId === "string" && record.taskId && typeof record.mediaId === "string"
+          && record.mediaId && Object.hasOwn(stages, record.target)) attach(record);
+      } catch {
+        say("host-error", "无法恢复上次任务，请检查宿主是否仍在运行。", true);
+      }
+    }
+
+    async function init() {
+      if (!window.nonoka?.post) {
+        for (const button of document.querySelectorAll("nav button")) button.disabled = true;
+        say("host-error", "请从 Nonoka Sub X 的「工具」中打开此页面。", true);
+        return;
+      }
+      window.nonoka.post("host.getInfo", {});
+      await Promise.all([refreshMedia(), restorePrefs()]);
+      await restoreTask();
+      ready = true;
+      updateControls();
+    }
+
+    init();
+  </script>
+</body>
+
+</html>
